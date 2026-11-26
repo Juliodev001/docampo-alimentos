@@ -1,7 +1,12 @@
 import { prisma } from '@/lib/prisma'
 import RocasClient from './rocas-client'
+import { getSession } from '@/lib/session'
+import { abasRocasPermitidas, normalizarPermissoes } from '@/lib/permissoes'
 
 export default async function RocasPage() {
+  const session = await getSession()
+  const abasPermitidas = abasRocasPermitidas(session?.role, normalizarPermissoes(session?.permissoes))
+
   const [rocas, produtores, colheitas, parceiros, produtos, pagamentosMeeiro, rawFechamentos, rawCustos, rawVales, rawFechamentosMeeiro] = await Promise.all([
     prisma.controleRoca.findMany({
       include: {
@@ -53,6 +58,7 @@ export default async function RocasPage() {
 
   return (
     <RocasClient
+      abasPermitidas={abasPermitidas}
       rocas={rocas.map(r => ({
         id:             r.id,
         codigo:         r.codigo,

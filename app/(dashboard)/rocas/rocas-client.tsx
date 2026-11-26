@@ -700,7 +700,9 @@ export default function RocasClient({
   custos: initialCustos,
   vales: initialVales,
   fechamentosMeeiro: initialFechamentosMeeiro,
+  abasPermitidas,
 }: {
+  abasPermitidas?: string[];
   rocas: Roca[];
   produtores: Produtor[];
   colheitas: Colheita[];
@@ -730,7 +732,18 @@ export default function RocasClient({
   const [fechamentosMeeiroState, setFechamentosMeeiroState] = useState<
     FechamentoMeeiroRecord[]
   >(initialFechamentosMeeiro);
-  const [activeTab, setActiveTab] = useState("dashboard");
+  // Abas liberadas para o usuário logado (permissões em lib/permissoes.ts).
+  // Os atalhos internos que trocam de aba também passam por aqui, então um
+  // atendente nunca cai numa aba que não pode ver.
+  const tabsVisiveis = abasPermitidas
+    ? TABS.filter((t) => abasPermitidas.includes(t.id))
+    : TABS;
+  const [activeTab, setActiveTabRaw] = useState(
+    tabsVisiveis[0]?.id ?? "dashboard",
+  );
+  const setActiveTab = (id: string) => {
+    if (tabsVisiveis.some((t) => t.id === id)) setActiveTabRaw(id);
+  };
   const [filterRoca, setFilterRoca] = useState("todas");
 
   const [search, setSearch] = useState("");
@@ -2817,7 +2830,7 @@ export default function RocasClient({
           overflowX: "auto",
         }}
       >
-        {TABS.map((tab) => (
+        {tabsVisiveis.map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}

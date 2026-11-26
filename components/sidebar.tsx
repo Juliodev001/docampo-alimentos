@@ -15,6 +15,7 @@ import {
   faCamera,
 } from '@fortawesome/free-solid-svg-icons'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
+import { podeRota, type Permissoes } from '@/lib/permissoes'
 
 /* ─────────────────────────────────────────────
    11 Itens principais (estilo TopERP)
@@ -150,10 +151,11 @@ function NavLink({
 /* ─────────────────────────────────────────────
    "Mais" accordion section
 ───────────────────────────────────────────── */
-function MaisSection({ collapsed, onClose }: { collapsed?: boolean; onClose?: () => void }) {
+function MaisSection({ collapsed, onClose, items }: { collapsed?: boolean; onClose?: () => void; items: NavItem[] }) {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
-  const hasActive = SECONDARY_ITEMS.some(item =>
+  if (items.length === 0) return null
+  const hasActive = items.some(item =>
     item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)
   )
 
@@ -161,7 +163,7 @@ function MaisSection({ collapsed, onClose }: { collapsed?: boolean; onClose?: ()
     /* No modo collapsed, mostra os ícones diretamente */
     return (
       <div style={{ marginTop: 4 }}>
-        {SECONDARY_ITEMS.map(item => (
+        {items.map(item => (
           <NavLink key={item.href} item={item} collapsed onClose={onClose} />
         ))}
       </div>
@@ -211,7 +213,7 @@ function MaisSection({ collapsed, onClose }: { collapsed?: boolean; onClose?: ()
             transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
             style={{ overflow: 'hidden', paddingLeft: 4 }}
           >
-            {SECONDARY_ITEMS.map((item, i) => (
+            {items.map((item, i) => (
               <motion.div
                 key={item.href}
                 initial={{ x: -10, opacity: 0 }}
@@ -232,8 +234,11 @@ function MaisSection({ collapsed, onClose }: { collapsed?: boolean; onClose?: ()
    Sidebar principal
 ───────────────────────────────────────────── */
 export default function Sidebar({
-  userEmail, userName, userRole,
-}: { userEmail?: string; userName?: string; userRole?: string }) {
+  userEmail, userName, userRole, permissoes = null,
+}: { userEmail?: string; userName?: string; userRole?: string; permissoes?: Permissoes }) {
+  // Só mostra no menu o que o usuário pode abrir (o proxy também bloqueia a rota).
+  const mainItems = MAIN_ITEMS.filter(item => podeRota(userRole, permissoes, item.href))
+  const secondaryItems = SECONDARY_ITEMS.filter(item => podeRota(userRole, permissoes, item.href))
   const [mobileOpen, setMobileOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
@@ -256,7 +261,7 @@ export default function Sidebar({
   const initials = userName
     ? userName.split(' ').map((w: string) => w[0]).slice(0, 2).join('').toUpperCase()
     : '?'
-  const roleLabel: Record<string, string> = { DONO: 'Dono', PARCEIRO: 'Parceiro', GERENTE: 'Gerente' }
+  const roleLabel: Record<string, string> = { DONO: 'Administrador', PARCEIRO: 'Parceiro', GERENTE: 'Funcionário' }
 
   const W = collapsed ? 64 : 248
 
@@ -362,7 +367,7 @@ export default function Sidebar({
           </p>
         )}
 
-        {MAIN_ITEMS.map((item) => (
+        {mainItems.map((item) => (
           <NavLink
             key={item.href}
             item={item}
@@ -378,7 +383,7 @@ export default function Sidebar({
           margin: '8px 4px',
         }} />
 
-        <MaisSection collapsed={collapsed} onClose={isMobile ? close : undefined} />
+        <MaisSection collapsed={collapsed} onClose={isMobile ? close : undefined} items={secondaryItems} />
       </nav>
 
       {/* Footer — usuário + sair */}

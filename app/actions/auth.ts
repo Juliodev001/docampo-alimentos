@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import bcrypt from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
 import { createSession, deleteSession } from '@/lib/session'
+import { normalizarPermissoes } from '@/lib/permissoes'
 
 export async function login(state: { error?: string } | undefined, formData: FormData) {
   const email = formData.get('email') as string
@@ -17,8 +18,9 @@ export async function login(state: { error?: string } | undefined, formData: For
 
   const valid = await bcrypt.compare(password, user.password)
   if (!valid) return { error: 'E-mail ou senha incorretos.' }
+  if (!user.ativo) return { error: 'Usuário desativado. Fale com o administrador.' }
 
-  await createSession(user.id, user.name, user.email, user.role, lembrar)
+  await createSession(user.id, user.name, user.email, user.role, lembrar, normalizarPermissoes(user.permissoes))
   redirect('/')
 }
 

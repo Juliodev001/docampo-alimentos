@@ -5,7 +5,17 @@ import { cookies } from 'next/headers'
 const secretKey = process.env.SESSION_SECRET!
 const encodedKey = new TextEncoder().encode(secretKey)
 
-type SessionPayload = { userId: string; name: string | null; email: string; role: string; expiresAt: Date }
+// permissoes: null = acesso total; lista = só os módulos/abas liberados (ver lib/permissoes.ts).
+// lembrar: guardado para que a sessão possa ser renovada com a mesma validade.
+export type SessionPayload = {
+  userId: string
+  name: string | null
+  email: string
+  role: string
+  expiresAt: Date
+  permissoes?: string[] | null
+  lembrar?: boolean
+}
 
 export async function encrypt(payload: SessionPayload, expiraEm: string | number | Date = '7d') {
   return new SignJWT(payload as unknown as Record<string, unknown>)
@@ -30,6 +40,7 @@ export async function createSession(
   email: string,
   role: string,
   lembrar = true,
+  permissoes: string[] | null = null,
 ) {
   // "Lembrar-me" marcado: cookie persistente por 30 dias — o usuário continua
   // conectado mesmo fechando o navegador. Desmarcado: cookie de SESSÃO (sem
@@ -37,7 +48,7 @@ export async function createSession(
   // dia como teto de segurança caso o cookie sobreviva.
   const dias = lembrar ? 30 : 1
   const expiresAt = new Date(Date.now() + dias * 24 * 60 * 60 * 1000)
-  const session = await encrypt({ userId, name, email, role, expiresAt }, `${dias}d`)
+  const session = await encrypt({ userId, name, email, role, expiresAt, permissoes, lembrar }, `${dias}d`)
   const cookieStore = await cookies()
   cookieStore.set('session', session, {
     httpOnly: true,
