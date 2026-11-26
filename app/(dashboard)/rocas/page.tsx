@@ -3,9 +3,24 @@ import RocasClient from './rocas-client'
 import { getSession } from '@/lib/session'
 import { abasRocasPermitidas, normalizarPermissoes } from '@/lib/permissoes'
 
+const SEM_VALORES_PRODUTOR = {
+  valorBruto: null, valorPago: null, combustivel: 0, bandejaEmbalagem: 0,
+  valesDinheiro: 0, creditos: 0, debitosAnteriores: 0,
+}
+const SEM_VALORES_MEEIRO = {
+  valorBruto: 0, combustivel: 0, bandejaEmbalagem: 0, valesDinheiro: 0, creditos: 0,
+  debitosAnteriores: 0, valesDeduzidos: 0, valorPago: 0, observacao: null,
+}
+
 export default async function RocasPage() {
   const session = await getSession()
   const abasPermitidas = abasRocasPermitidas(session?.role, normalizarPermissoes(session?.permissoes))
+  // Só manda ao navegador os dados das abas que o usuário pode ver. Quem só
+  // lança (ex.: atendente) recebe os fechamentos sem valores — as datas e o
+  // status continuam, porque o lançamento avisa quando o dia já foi fechado.
+  const temAba = (...ids: string[]) => ids.some(id => abasPermitidas.includes(id))
+  const verFinanceiro = temAba('dashboard', 'pagamento', 'pagamento-produtor')
+  const verCustos = verFinanceiro || temAba('lancamentos', 'notas')
 
   const [rocas, produtores, colheitas, parceiros, produtos, pagamentosMeeiro, rawFechamentos, rawCustos, rawVales, rawFechamentosMeeiro] = await Promise.all([
     prisma.controleRoca.findMany({
@@ -150,7 +165,7 @@ export default async function RocasPage() {
         estoqueMinimo:p.estoqueMinimo,
         estoqueMaximo:p.estoqueMaximo,
       }))}
-      pagamentosMeeiro={pagamentosMeeiro.map(pg => ({
+      pagamentosMeeiro={(verFinanceiro ? pagamentosMeeiro : []).map(pg => ({
         id:         pg.id,
         parceiroId: pg.parceiroId,
         valor:      Number(pg.valor),
@@ -178,8 +193,8 @@ export default async function RocasPage() {
         debitosAnteriores:  Number(f.debitosAnteriores),
         status:             f.status,
         createdAt:          f.createdAt.toISOString(),
-      }))}
-      custos={rawCustos.map(c => ({
+      })).map(f => verFinanceiro ? f : { ...f, ...SEM_VALORES_PRODUTOR })}
+      custos={(verCustos ? rawCustos : []).map(c => ({
         id:                c.id,
         produtorId:        c.produtorId,
         rocaId:            c.rocaId,
@@ -192,7 +207,7 @@ export default async function RocasPage() {
         observacao:        c.observacao,
         createdAt:         c.createdAt.toISOString(),
       }))}
-      vales={rawVales.map(v => ({
+      vales={(verFinanceiro ? rawVales : []).map(v => ({
         id:                 v.id,
         produtorId:         v.produtorId,
         parceiroId:         v.parceiroId,
@@ -221,7 +236,7 @@ export default async function RocasPage() {
         status:         f.status,
         observacao:     f.observacao,
         createdAt:      f.createdAt.toISOString(),
-      }))}
+      })).map(f => verFinanceiro ? f : { ...f, ...SEM_VALORES_MEEIRO })}
     />
   )
 }

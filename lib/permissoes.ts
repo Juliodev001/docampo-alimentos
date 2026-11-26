@@ -61,16 +61,73 @@ export const ABAS_ROCAS: { id: string; label: string }[] = [
 
 export const chaveAbaRocas = (id: string) => `rocas:${id}`
 
-/** Telas de impressão: abrem se o usuário tiver QUALQUER um dos módulos. */
+// Nas listas abaixo, uma chave 'rocas:<aba>' exige aquela aba do Controle de
+// Roça; 'rocas' sozinho vale para qualquer aba. Basta ter UMA das chaves.
+
+/** Telas de impressão: abrem se o usuário tiver QUALQUER uma das chaves. */
 const ROTAS_IMPRESSAO: { rota: string; modulos: string[] }[] = [
-  { rota: '/imprimir/fechamento-meeiro', modulos: ['rocas', 'demonstrativos'] },
-  { rota: '/imprimir/meeiro',            modulos: ['rocas', 'demonstrativos'] },
-  { rota: '/imprimir/pagamento',         modulos: ['rocas', 'demonstrativos'] },
-  { rota: '/imprimir/relatorio-meeiro',  modulos: ['rocas', 'demonstrativos'] },
-  { rota: '/imprimir/relatorio-produtor',modulos: ['rocas', 'demonstrativos'] },
+  { rota: '/imprimir/fechamento-meeiro', modulos: ['demonstrativos', 'rocas:pagamento'] },
+  { rota: '/imprimir/meeiro',            modulos: ['demonstrativos', 'rocas:pagamento'] },
+  { rota: '/imprimir/pagamento',         modulos: ['demonstrativos', 'rocas:pagamento-produtor'] },
+  { rota: '/imprimir/relatorio-meeiro',  modulos: ['demonstrativos', 'relatorios', 'rocas:pagamento'] },
+  { rota: '/imprimir/relatorio-produtor',modulos: ['demonstrativos', 'relatorios', 'rocas:pagamento-produtor'] },
   { rota: '/imprimir/relatorio-cliente', modulos: ['clientes', 'contas-receber', 'pedidos', 'relatorios'] },
   { rota: '/imprimir/venda-pdv',         modulos: ['vendas', 'financeiro', 'pedidos'] },
 ]
+
+/**
+ * Rotas de API (sem o prefixo /api) e quais telas usam cada uma — levantado a
+ * partir das chamadas fetch() de cada tela. Vale o prefixo mais longo.
+ * `escrita`, quando existe, substitui a lista para POST/PUT/PATCH/DELETE.
+ * API que não está aqui fica BLOQUEADA para quem tem acesso restrito: ao criar
+ * uma rota nova, inclua-a nesta lista.
+ */
+const API_PERMISSOES: { rota: string; chaves: string[]; escrita?: string[] }[] = [
+  { rota: 'caixa',                  chaves: ['financeiro'] },
+  { rota: 'clientes',               chaves: ['clientes', 'devolucoes', 'lgpd', 'nfe', 'relatorios', 'pedidos', 'contas-receber'] },
+  { rota: 'colheita',               chaves: ['demonstrativos', 'rocas:lancamentos', 'rocas:notas', 'rocas:pagamento', 'rocas:pagamento-produtor'] },
+  { rota: 'compras',                chaves: ['despesas'] },
+  { rota: 'configuracoes',          chaves: ['configuracoes', 'demonstrativos', 'produtos', 'rocas'], escrita: ['configuracoes'] },
+  { rota: 'dashboard',              chaves: ['dashboard'] },
+  { rota: 'devolucoes',             chaves: ['devolucoes'] },
+  { rota: 'documentos',             chaves: ['leitor'] },
+  { rota: 'estoque',                chaves: ['estoque'] },
+  { rota: 'estoque/sync-lancamentos', chaves: ['estoque', 'rocas'] },
+  { rota: 'estoque/zerar',          chaves: ['configuracoes'] },
+  { rota: 'fechamento',             chaves: ['demonstrativos', 'rocas:pagamento-produtor'] },
+  { rota: 'fechamento-meeiro',      chaves: ['demonstrativos', 'rocas:pagamento'] },
+  { rota: 'fornecedores',           chaves: ['despesas', 'fornecedores', 'produtos'] },
+  { rota: 'imprimir-meeiro',        chaves: ['demonstrativos', 'rocas:pagamento'] },
+  { rota: 'lancamento-custo',       chaves: ['demonstrativos', 'rocas:lancamentos', 'rocas:notas', 'rocas:pagamento-produtor'] },
+  { rota: 'lavoura',                chaves: ['demonstrativos'] },
+  { rota: 'lgpd',                   chaves: ['lgpd'] },
+  { rota: 'nfe',                    chaves: ['nfe'] },
+  { rota: 'notificacoes',           chaves: ['dashboard', 'estoque', 'produtos'] },
+  { rota: 'notificacoes/vencidas',  chaves: ['dashboard', 'financeiro', 'contas-pagar', 'contas-receber'] },
+  { rota: 'pagamento-meeiro',       chaves: ['demonstrativos', 'rocas:pagamento'] },
+  { rota: 'parceiros',              chaves: ['produtores', 'rocas:meeiros'] },
+  { rota: 'pedidos',                chaves: ['pedidos', 'avisos', 'produtos', 'vendas', 'financeiro'] },
+  { rota: 'producao',               chaves: ['producao'] },
+  { rota: 'produtores',             chaves: ['produtores', 'demonstrativos', 'lgpd', 'rocas:produtores'] },
+  { rota: 'produtos',               chaves: ['produtos', 'demonstrativos', 'rocas:produtos'] },
+  { rota: 'relatorio-cliente',      chaves: ['clientes', 'contas-receber', 'pedidos', 'relatorios'] },
+  { rota: 'relatorio-meeiro',       chaves: ['demonstrativos', 'relatorios', 'rocas:pagamento'] },
+  { rota: 'relatorio-produtor',     chaves: ['demonstrativos', 'relatorios', 'rocas:pagamento-produtor'] },
+  { rota: 'relatorios',             chaves: ['relatorios'] },
+  { rota: 'rocas',                  chaves: ['rocas:rocas', 'rocas:dashboard'] },
+  { rota: 'romaneios',              chaves: ['pedidos'] },
+  { rota: 'saida-lavoura',          chaves: ['demonstrativos'] },
+  { rota: 'tipos-custo',            chaves: ['despesas'] },
+  { rota: 'titulos',                chaves: ['contas-receber'] },
+  { rota: 'transportadoras',        chaves: ['transportadoras'] },
+  { rota: 'vales',                  chaves: ['vales', 'demonstrativos', 'rocas:pagamento', 'rocas:pagamento-produtor'] },
+  { rota: 'whatsapp',               chaves: ['conexoes'] },
+]
+
+/** APIs que qualquer usuário logado usa (sessão, dados do próprio usuário). */
+const API_LIVRES = ['auth', 'me']
+/** APIs só do DONO. */
+const API_SO_DONO = ['usuarios']
 
 /** Rotas que só o DONO abre, mesmo com "acesso total". */
 const ROTAS_SO_DONO = ['/usuarios']
@@ -120,6 +177,29 @@ export function podeModulo(role: string | undefined, permissoes: Permissoes | un
 const casaRota = (path: string, rota: string) =>
   rota === '/' ? path === '/' : path === rota || path.startsWith(rota + '/')
 
+/** Tem esta chave? Aceita módulo ('vales') ou aba da Roça ('rocas:notas'). */
+export function temChave(role: string | undefined, permissoes: Permissoes | undefined, chave: string) {
+  if (chave.startsWith('rocas:')) return abasRocasPermitidas(role, permissoes).includes(chave.slice(6))
+  return podeModulo(role, permissoes, chave)
+}
+
+/** O usuário pode chamar esta API? path começa com /api/. */
+export function podeApi(role: string | undefined, permissoes: Permissoes | undefined, path: string, metodo = 'GET') {
+  const rota = path.replace(/^\/api\/?/, '').replace(/\/+$/, '')
+  if (API_LIVRES.some(r => casaRota(rota, r))) return true
+  if (role === 'DONO') return true
+  if (API_SO_DONO.some(r => casaRota(rota, r))) return false
+  if (ehAcessoTotal(role, permissoes)) return true
+
+  const regra = API_PERMISSOES
+    .filter(r => casaRota(rota, r.rota))
+    .sort((a, b) => b.rota.length - a.rota.length)[0]
+  if (!regra) return false
+  const leitura = metodo === 'GET' || metodo === 'HEAD'
+  const chaves = !leitura && regra.escrita ? regra.escrita : regra.chaves
+  return chaves.some(c => temChave(role, permissoes, c))
+}
+
 /** O usuário pode abrir esta rota? Rotas que não pertencem a nenhum módulo ficam liberadas. */
 export function podeRota(role: string | undefined, permissoes: Permissoes | undefined, path: string) {
   if (role === 'DONO') return true
@@ -127,7 +207,7 @@ export function podeRota(role: string | undefined, permissoes: Permissoes | unde
   if (ehAcessoTotal(role, permissoes)) return true
 
   const impressao = ROTAS_IMPRESSAO.find(r => casaRota(path, r.rota))
-  if (impressao) return impressao.modulos.some(m => podeModulo(role, permissoes, m))
+  if (impressao) return impressao.modulos.some(m => temChave(role, permissoes, m))
 
   const modulo = MODULOS.find(m => m.rotas.some(r => casaRota(path, r)))
   if (!modulo) return true
