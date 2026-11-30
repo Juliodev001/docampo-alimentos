@@ -32,6 +32,7 @@ import { arredondarCaixas, calcularFechamento } from "@/lib/fechamento-calc";
 import { hojeISO } from "@/lib/utils";
 import SelectBusca from "@/components/select-busca";
 import ResumoTab from "./resumo-tab";
+import MeusLancamentos from "./meus-lancamentos";
 import { EMPRESA_NOME } from "@/lib/empresa";
 
 const GREEN = "#5ab952";
@@ -114,6 +115,8 @@ type Colheita = {
   nrDoc: string | null;
   descarte: number;
   bandeja: number;
+  /** Quem lançou — usado no painel "Seus lançamentos". */
+  responsavelId?: string | null;
 };
 
 type ParceiroProp = {
@@ -344,6 +347,36 @@ const inputStyle: React.CSSProperties = {
   outline: "none",
   boxSizing: "border-box",
   background: "#fff",
+};
+// Rótulos do modal "Novo Lançamento de Produção" (campos numerados na ordem).
+const lancLbl: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  fontSize: 13,
+  fontWeight: 700,
+  color: NAVY,
+  marginBottom: 5,
+};
+const lancNum: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: 18,
+  height: 18,
+  borderRadius: "50%",
+  background: NAVY,
+  color: "#fff",
+  fontSize: 11,
+  fontWeight: 700,
+  flexShrink: 0,
+};
+const lancSub: React.CSSProperties = {
+  fontSize: 12,
+  fontWeight: 600,
+  color: "#374151",
+  display: "block",
+  marginBottom: 4,
 };
 // Campos do painel de filtros da aba Lançamentos.
 const filtroInp: React.CSSProperties = {
@@ -703,8 +736,10 @@ export default function RocasClient({
   vales: initialVales,
   fechamentosMeeiro: initialFechamentosMeeiro,
   abasPermitidas,
+  usuarioId,
 }: {
   abasPermitidas?: string[];
+  usuarioId?: string;
   rocas: Roca[];
   produtores: Produtor[];
   colheitas: Colheita[];
@@ -2188,6 +2223,7 @@ export default function RocasClient({
             nrDoc: c.nrDoc,
             descarte: c.descarte ?? 0,
             bandeja: c.bandeja ?? 0,
+            responsavelId: c.responsavelId ?? null,
           });
         }
       }
@@ -2798,7 +2834,7 @@ export default function RocasClient({
 
   return (
     <div className="rocas-page" style={{ background: BG, minHeight: "100vh" }}>
-      <div style={{ marginBottom: 20 }}>
+      <div className="rocas-cabecalho" style={{ marginBottom: 20 }}>
         <h1
           style={{
             fontSize: 26,
@@ -2825,6 +2861,7 @@ export default function RocasClient({
       </div>
 
       <div
+        className="rocas-abas"
         style={{
           display: "flex",
           borderBottom: "2px solid #e5e7eb",
@@ -4715,7 +4752,9 @@ export default function RocasClient({
 
       {activeTab === "lancamentos" && (
         <div>
+          <MeusLancamentos colheitas={colheitas} usuarioId={usuarioId} />
           <div
+            className="lanc-toolbar"
             style={{
               background: "#fff",
               borderRadius: 12,
@@ -4729,6 +4768,7 @@ export default function RocasClient({
             }}
           >
             <button
+              className="lanc-tb-filtros"
               onClick={() => setShowLancFiltros((v) => !v)}
               style={{
                 display: "flex",
@@ -4763,6 +4803,7 @@ export default function RocasClient({
               )}
             </button>
             <button
+              className="lanc-tb-ordem"
               onClick={() => setLancOrdemAsc((v) => !v)}
               style={{
                 background: "#fff",
@@ -4775,9 +4816,10 @@ export default function RocasClient({
                 cursor: "pointer",
               }}
             >
-              {lancOrdemAsc ? "Mais antigos primeiro" : "Mais recentes primeiro"}
+              {lancOrdemAsc ? "Mais antigos" : "Mais recentes"}
+              <span className="so-desktop">&nbsp;primeiro</span>
             </button>
-            <div style={{ flex: 1, position: "relative", minWidth: 200 }}>
+            <div className="lanc-tb-busca" style={{ flex: 1, position: "relative", minWidth: 200 }}>
               <FontAwesomeIcon
                 icon={faMagnifyingGlass}
                 style={{
@@ -4808,6 +4850,7 @@ export default function RocasClient({
               />
             </div>
             <button
+              className="lanc-tb-rel"
               onClick={() => setActiveTab("notas")}
               style={{
                 display: "flex",
@@ -4824,9 +4867,10 @@ export default function RocasClient({
               }}
             >
               <FontAwesomeIcon icon={faFileLines} style={{ fontSize: 14 }} />{" "}
-              Relatórios de lançamento
+              Relatórios<span className="so-desktop">&nbsp;de lançamento</span>
             </button>
             <button
+              className="lanc-tb-sync"
               onClick={async () => {
                 const r = await fetch("/api/estoque/sync-lancamentos", {
                   method: "POST",
@@ -4856,6 +4900,7 @@ export default function RocasClient({
               ↻ Sincronizar estoque
             </button>
             <button
+              className="lanc-tb-novo"
               onClick={() => openCreateLanc()}
               style={{
                 display: "flex",
@@ -5016,6 +5061,7 @@ export default function RocasClient({
             const valorLiquido = valorBruto - totalDeducoes;
             return (
               <div
+                className="lanc-resumo"
                 style={{
                   background: "#eff6ff",
                   borderRadius: 8,
@@ -5031,7 +5077,7 @@ export default function RocasClient({
                 <span>
                   Lançamentos no período: <strong>{filteredLanc.length}</strong>
                 </span>
-                <span>|</span>
+                <span className="lanc-sep">|</span>
                 <span>
                   Soma dos produtos (qtde):{" "}
                   <strong>
@@ -5041,17 +5087,17 @@ export default function RocasClient({
                     )}
                   </strong>
                 </span>
-                <span>|</span>
+                <span className="lanc-sep">|</span>
                 <span>
                   Valor bruto: <strong>{fmtCurrency(valorBruto)}</strong>
                 </span>
                 {totalDeducoes > 0 && (
                   <>
-                    <span>|</span>
+                    <span className="lanc-sep">|</span>
                     <span style={{ color: PINK }}>
                       Deduções: <strong>- {fmtCurrency(totalDeducoes)}</strong>
                     </span>
-                    <span>|</span>
+                    <span className="lanc-sep">|</span>
                     <span style={{ color: GREEN }}>
                       Valor líquido:{" "}
                       <strong>{fmtCurrency(valorLiquido)}</strong>
@@ -5063,6 +5109,7 @@ export default function RocasClient({
           })()}
 
           <div
+            className="lanc-tabela"
             style={{
               background: "#fff",
               borderRadius: 12,
@@ -5260,6 +5307,64 @@ export default function RocasClient({
               </tbody>
             </table>
             </div>
+          </div>
+
+          {/* Celular: cada lançamento vira um cartão (a tabela fica escondida) */}
+          <div className="lanc-cards">
+            {filteredLanc.length === 0 ? (
+              <div style={{ background: "#fff", borderRadius: 12, padding: "32px 0", textAlign: "center", color: "#9ca3af", fontSize: 13 }}>
+                Nenhum lançamento
+              </div>
+            ) : (
+              filteredLanc
+                .slice(
+                  (Math.min(lancPage, Math.max(1, Math.ceil(filteredLanc.length / 10))) - 1) * 10,
+                  Math.min(lancPage, Math.max(1, Math.ceil(filteredLanc.length / 10))) * 10,
+                )
+                .map((c) => {
+                  const liquido = c.quantidadeTotal - c.descarte;
+                  const valorMeeiro = arredondarCaixas(liquido * (c.percParceiro / 100)) * c.preco;
+                  const valorTotal = liquido * c.preco;
+                  return (
+                    <div
+                      key={c.id}
+                      style={{ background: "#fff", borderRadius: 12, padding: "10px 12px", boxShadow: "0 1px 4px rgba(0,0,0,0.07)", marginBottom: 8 }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 12, color: "#6b7280", flexShrink: 0 }}>{fmtDate(c.data)}</span>
+                        <span style={{ fontSize: 14, fontWeight: 700, color: NAVY, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {c.produtorNome ?? "—"}
+                        </span>
+                        <button
+                          aria-label="Ações do lançamento"
+                          onClick={(e) => {
+                            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                            setLancMenuPos({
+                              top: rect.bottom + 4 + 100 > window.innerHeight ? rect.top - 100 : rect.bottom + 4,
+                              right: window.innerWidth - rect.right,
+                            });
+                            setLancMenuId(lancMenuId === c.id ? null : c.id);
+                          }}
+                          style={{ background: "none", border: "none", cursor: "pointer", color: "#6b7280", padding: "2px 6px", flexShrink: 0 }}
+                        >
+                          <FontAwesomeIcon icon={faEllipsisH} style={{ fontSize: 16 }} />
+                        </button>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginTop: 4 }}>
+                        <span style={{ fontSize: 13, color: "#374151", minWidth: 0 }}>
+                          <span style={{ textTransform: "uppercase" }}>{c.produtoNome}</span> · {fmtNum(c.quantidadeTotal, 0)} × {fmtCurrency(c.preco)}
+                        </span>
+                        <strong style={{ fontSize: 14, color: GREEN, flexShrink: 0 }}>{fmtCurrency(valorTotal)}</strong>
+                      </div>
+                      {c.parceiroNome && (
+                        <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>
+                          Meeiro: <span style={{ textTransform: "uppercase" }}>{c.parceiroNome}</span> ({c.percParceiro}%) · {fmtCurrency(valorMeeiro)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+            )}
           </div>
 
           {/* Paginação */}
@@ -14347,82 +14452,55 @@ export default function RocasClient({
               initial={{ opacity: 0, scale: 0.95, x: "-50%", y: "-50%" }}
               animate={{ opacity: 1, scale: 1, x: "-50%", y: "-50%" }}
               exit={{ opacity: 0, scale: 0.95, x: "-50%", y: "-50%" }}
+              className="lanc-modal"
               style={{
                 position: "fixed",
                 top: "50%",
                 left: "50%",
                 background: "#fff",
                 borderRadius: 16,
-                width: 700,
-                maxWidth: "95vw",
+                width: 780,
+                maxWidth: "96vw",
                 zIndex: 70,
                 boxShadow: "0 20px 60px rgba(0,0,0,0.18)",
-                maxHeight: "92vh",
+                maxHeight: "96vh",
                 overflowY: "auto",
               }}
             >
+              {/* Tudo cabe numa tela só, sem rolar: campos lado a lado e
+                  numerados na ordem de preenchimento (1 → 4). */}
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  padding: "20px 28px",
+                  alignItems: "center",
+                  gap: 12,
+                  padding: "14px 22px",
                   borderBottom: "1px solid #f3f4f6",
                 }}
               >
-                <div>
-                  <h2
-                    style={{
-                      fontSize: 18,
-                      fontWeight: 700,
-                      color: NAVY,
-                      margin: 0,
-                    }}
-                  >
+                <div style={{ minWidth: 0 }}>
+                  <h2 style={{ fontSize: 18, fontWeight: 700, color: NAVY, margin: 0 }}>
                     Novo Lançamento de Produção
                   </h2>
-                  <p
-                    style={{
-                      fontSize: 13,
-                      color: "#6b7280",
-                      margin: "4px 0 0",
-                    }}
-                  >
-                    Registre a produção: roça, data, meeiros e produtos
-                    (quantidade, preço e, se quiser, pés colhidos por item para
-                    calcular produtividade).
+                  <p style={{ fontSize: 12, color: "#6b7280", margin: "2px 0 0" }}>
+                    Preencha seguindo os números, de 1 a 5.
                   </p>
                 </div>
                 <button
                   onClick={() => setShowLancModal(false)}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    color: "#9ca3af",
-                  }}
+                  aria-label="Fechar"
+                  style={{ background: "none", border: "none", cursor: "pointer", color: "#9ca3af", flexShrink: 0 }}
                 >
                   <FontAwesomeIcon icon={faXmark} style={{ fontSize: 20 }} />
                 </button>
               </div>
 
-              <div
-                style={{
-                  padding: "20px 28px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 16,
-                }}
-              >
-                {/* 1. Produtor */}
-                <div
-                  style={{
-                    border: "1.5px solid #e5e7eb",
-                    borderRadius: 12,
-                    padding: 18,
-                  }}
-                >
-                  <FormField label="Produtor">
+              <div style={{ padding: "14px 22px", display: "flex", flexDirection: "column", gap: 12 }}>
+                {/* 1 Produtor · 2 Data · 3 Roça — na mesma linha */}
+                <div className="lanc-m-linha1" style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                  <div className="lanc-m-cheia" style={{ flex: "2 1 260px", minWidth: 0 }}>
+                    <label style={lancLbl}><span style={lancNum}>1</span>Produtor</label>
                     <SelectBusca
                       value={lancForm.produtorId}
                       onChange={(v) =>
@@ -14440,183 +14518,118 @@ export default function RocasClient({
                       placeholder="Selecione o produtor"
                       style={inputStyle}
                     />
-                  </FormField>
-                </div>
-
-                {/* 2. Meeiros participantes */}
-                <div
-                  style={{
-                    border: "1.5px solid #e5e7eb",
-                    borderRadius: 12,
-                    padding: 18,
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: 14,
-                      fontWeight: 700,
-                      color: NAVY,
-                      marginBottom: 4,
-                    }}
-                  >
-                    Meeiros participantes
                   </div>
-                  {lancForm.meeiroIds.length > 0 && (
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        gap: 6,
-                        marginBottom: 10,
-                        marginTop: 8,
-                      }}
+                  <div style={{ flex: "1 1 140px", minWidth: 0 }}>
+                    <label style={lancLbl}><span style={lancNum}>2</span>Data</label>
+                    <input
+                      type="date"
+                      value={lancForm.data}
+                      onChange={(e) => setLancForm((f) => ({ ...f, data: e.target.value }))}
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div style={{ flex: "1.4 1 170px", minWidth: 0 }}>
+                    <label style={lancLbl}><span style={lancNum}>3</span>Roça</label>
+                    <select
+                      value={lancForm.rocaId}
+                      onChange={(e) => setLancForm((f) => ({ ...f, rocaId: e.target.value }))}
+                      style={inputStyle}
+                      disabled={!lancForm.produtorId}
                     >
-                      {lancForm.meeiroIds.map((id) => {
-                        const m = parceirosState.find((p) => p.id === id);
-                        if (!m) return null;
-                        return (
-                          <span
-                            key={id}
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 6,
-                              background: BLUE + "15",
-                              color: BLUE,
-                              padding: "4px 10px",
-                              borderRadius: 20,
-                              fontSize: 12,
-                              fontWeight: 600,
-                            }}
-                          >
-                            {m.nome} ({m.percentual}%)
-                            <button
-                              onClick={() => toggleMeeiro(id)}
-                              style={{
-                                background: "none",
-                                border: "none",
-                                cursor: "pointer",
-                                color: BLUE,
-                                padding: 0,
-                                display: "flex",
-                              }}
-                            >
-                              <FontAwesomeIcon
-                                icon={faXmark}
-                                style={{ fontSize: 12 }}
-                              />
-                            </button>
-                          </span>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value) toggleMeeiro(e.target.value);
-                    }}
-                    style={{
-                      ...inputStyle,
-                      marginTop: lancForm.meeiroIds.length > 0 ? 0 : 8,
-                    }}
-                    disabled={!lancForm.produtorId}
-                  >
-                    <option value="">Selecione o meeiro</option>
-                    {meeirosDoProdutor
-                      .filter((m) => !lancForm.meeiroIds.includes(m.id))
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.nome} ({m.percentual}%)
+                      <option value="">{lancForm.produtorId ? "Selecione a roça" : "Falta o produtor"}</option>
+                      {rocasDoProdutor.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.codigo ? `${r.codigo} – ` : ""}
+                          {r.nome}
                         </option>
                       ))}
-                  </select>
+                    </select>
+                  </div>
                 </div>
 
-                {/* 3. Data e Roça */}
-                <div
-                  style={{
-                    border: "1.5px solid #e5e7eb",
-                    borderRadius: 12,
-                    padding: 18,
-                  }}
-                >
-                  <div className="grid-2">
-                    <FormField label="Data">
-                      <input
-                        type="date"
-                        value={lancForm.data}
-                        onChange={(e) =>
-                          setLancForm((f) => ({ ...f, data: e.target.value }))
-                        }
-                        style={inputStyle}
-                      />
-                    </FormField>
-                    <FormField label="Roça">
-                      <select
-                        value={lancForm.rocaId}
-                        onChange={(e) =>
-                          setLancForm((f) => ({ ...f, rocaId: e.target.value }))
-                        }
-                        style={inputStyle}
-                        disabled={!lancForm.produtorId}
-                      >
-                        <option value="">Selecione a roça</option>
-                        {rocasDoProdutor.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.codigo ? `${r.codigo} – ` : ""}
-                            {r.nome}
+                {/* 4 Meeiros (seletor + escolhidos) e, ao lado, o combustível */}
+                <div className="lanc-m-linha2" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-start" }}>
+                <div className="lanc-m-cheia" style={{ flex: "3 1 300px", minWidth: 0 }}>
+                  <label style={lancLbl}><span style={lancNum}>4</span>Meeiros participantes</label>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) toggleMeeiro(e.target.value);
+                      }}
+                      style={{ ...inputStyle, flex: "1 1 220px", minWidth: 0 }}
+                      disabled={!lancForm.produtorId}
+                    >
+                      <option value="">
+                        {!lancForm.produtorId
+                          ? "Escolha o produtor primeiro"
+                          : meeirosDoProdutor.length === 0
+                            ? "Este produtor não tem meeiro"
+                            : "Selecione o meeiro"}
+                      </option>
+                      {meeirosDoProdutor
+                        .filter((m) => !lancForm.meeiroIds.includes(m.id))
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.nome} ({m.percentual}%)
                           </option>
                         ))}
-                      </select>
-                    </FormField>
+                    </select>
+                    {lancForm.meeiroIds.map((id) => {
+                      const m = parceirosState.find((p) => p.id === id);
+                      if (!m) return null;
+                      return (
+                        <span
+                          key={id}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                            background: BLUE + "15",
+                            color: BLUE,
+                            padding: "6px 12px",
+                            borderRadius: 20,
+                            fontSize: 13,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {m.nome} ({m.percentual}%)
+                          <button
+                            onClick={() => toggleMeeiro(id)}
+                            aria-label={`Tirar ${m.nome}`}
+                            style={{ background: "none", border: "none", cursor: "pointer", color: BLUE, padding: 0, display: "flex" }}
+                          >
+                            <FontAwesomeIcon icon={faXmark} style={{ fontSize: 12 }} />
+                          </button>
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
+                <div style={{ flex: "1 1 150px", minWidth: 0 }}>
+                  <label style={{ ...lancLbl, fontWeight: 600 }}>Combustível (R$) <span style={{ fontWeight: 400, color: "#9ca3af", fontSize: 12 }}>opcional</span></label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={lancForm.combustivel}
+                    onChange={(e) => setLancForm((f) => ({ ...f, combustivel: e.target.value }))}
+                    placeholder="0,00"
+                    style={inputStyle}
+                  />
+                </div>
+                </div>
 
-                {/* 4. Produtos — Produto + Qtde + Preço na mesma linha */}
-                <div
-                  style={{
-                    border: "1.5px solid #e5e7eb",
-                    borderRadius: 12,
-                    padding: 18,
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: 14,
-                      fontWeight: 700,
-                      color: NAVY,
-                      marginBottom: 12,
-                    }}
-                  >
-                    Produtos
-                  </div>
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: 10,
-                      alignItems: "flex-end",
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <div style={{ flex: 3, minWidth: 140 }}>
-                      <label
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 600,
-                          color: "#374151",
-                          display: "block",
-                          marginBottom: 4,
-                        }}
-                      >
-                        Produto
-                      </label>
+                {/* 5 Produtos — todos os campos numa linha + itens adicionados */}
+                <div style={{ border: "1.5px solid #e5e7eb", borderRadius: 12, padding: "12px 14px" }}>
+                  <label style={{ ...lancLbl, marginBottom: 8 }}><span style={lancNum}>5</span>Produtos</label>
+                  <div className="lanc-m-prod" style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                    <div className="lanc-m-cheia" style={{ flex: "3 1 160px", minWidth: 0 }}>
+                      <label style={lancSub}>Produto</label>
                       <select
                         value={lancForm.produtoId}
                         onChange={(e) => {
-                          const prod = produtosState.find(
-                            (p) => p.id === e.target.value,
-                          );
+                          const prod = produtosState.find((p) => p.id === e.target.value);
                           setLancForm((f) => ({
                             ...f,
                             produtoId: e.target.value,
@@ -14633,145 +14646,77 @@ export default function RocasClient({
                         ))}
                       </select>
                     </div>
-                    <div style={{ flex: 1, minWidth: 80 }}>
-                      <label
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 600,
-                          color: "#374151",
-                          display: "block",
-                          marginBottom: 4,
-                        }}
-                      >
-                        Qtde
-                      </label>
+                    <div style={{ flex: "1 1 64px", minWidth: 0 }}>
+                      <label style={lancSub}>Qtde</label>
                       <input
                         type="number"
                         min="0"
                         value={lancForm.quantidade}
-                        onChange={(e) =>
-                          setLancForm((f) => ({
-                            ...f,
-                            quantidade: e.target.value,
-                          }))
-                        }
+                        onChange={(e) => setLancForm((f) => ({ ...f, quantidade: e.target.value }))}
                         placeholder="0"
                         style={inputStyle}
                       />
                     </div>
-                    <div style={{ flex: 1, minWidth: 90 }}>
-                      <label
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 600,
-                          color: "#374151",
-                          display: "block",
-                          marginBottom: 4,
-                        }}
-                      >
-                        Preço un.
-                      </label>
+                    <div style={{ flex: "1 1 76px", minWidth: 0 }}>
+                      <label style={lancSub}>Preço un.</label>
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         value={lancForm.preco}
-                        onChange={(e) =>
-                          setLancForm((f) => ({ ...f, preco: e.target.value }))
-                        }
+                        onChange={(e) => setLancForm((f) => ({ ...f, preco: e.target.value }))}
                         placeholder="0,00"
                         style={inputStyle}
                       />
                     </div>
-                    <div style={{ flex: 1, minWidth: 100 }}>
-                      <label
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 600,
-                          color: "#374151",
-                          display: "block",
-                          marginBottom: 4,
-                        }}
-                      >
-                        Embalagem (R$)
-                      </label>
+                    <div style={{ flex: "1 1 80px", minWidth: 0 }}>
+                      <label style={lancSub}>Embalagem</label>
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         value={lancForm.bandejaEmbalagem}
-                        onChange={(e) =>
-                          setLancForm((f) => ({
-                            ...f,
-                            bandejaEmbalagem: e.target.value,
-                          }))
-                        }
+                        onChange={(e) => setLancForm((f) => ({ ...f, bandejaEmbalagem: e.target.value }))}
                         placeholder="0,00"
                         style={inputStyle}
                       />
                     </div>
-                    <div style={{ flex: 1, minWidth: 90 }}>
-                      <label
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 600,
-                          color: "#374151",
-                          display: "block",
-                          marginBottom: 4,
-                        }}
-                      >
-                        Nº Doc.
-                      </label>
+                    <div style={{ flex: "1 1 70px", minWidth: 0 }}>
+                      <label style={lancSub}>Nº Doc.</label>
                       <input
                         type="text"
                         value={lancForm.nrDoc}
-                        onChange={(e) =>
-                          setLancForm((f) => ({
-                            ...f,
-                            nrDoc: e.target.value,
-                          }))
-                        }
+                        onChange={(e) => setLancForm((f) => ({ ...f, nrDoc: e.target.value }))}
                         placeholder="0000"
                         style={inputStyle}
                       />
                     </div>
                     <button
+                      className="lanc-m-cheia"
                       onClick={addLancItem}
                       disabled={!lancForm.produtoId || !lancForm.quantidade}
                       style={{
-                        background:
-                          !lancForm.produtoId || !lancForm.quantidade
-                            ? "#9ca3af"
-                            : BLUE,
+                        background: !lancForm.produtoId || !lancForm.quantidade ? "#9ca3af" : BLUE,
                         color: "#fff",
                         border: "none",
                         borderRadius: 8,
-                        padding: "9px 18px",
+                        padding: "9px 14px",
                         fontSize: 13,
                         fontWeight: 600,
-                        cursor:
-                          !lancForm.produtoId || !lancForm.quantidade
-                            ? "not-allowed"
-                            : "pointer",
-                        height: 38,
+                        cursor: !lancForm.produtoId || !lancForm.quantidade ? "not-allowed" : "pointer",
+                        height: 40,
                         whiteSpace: "nowrap",
                       }}
                     >
-                      <FontAwesomeIcon
-                        icon={faPlus}
-                        style={{ fontSize: 11, marginRight: 6 }}
-                      />
+                      <FontAwesomeIcon icon={faPlus} style={{ fontSize: 11, marginRight: 6 }} />
                       Adicionar
                     </button>
                   </div>
-                  {lancItems.length > 0 && (
-                    <div
-                      style={{
-                        marginTop: 14,
-                        borderTop: "1px solid #f3f4f6",
-                        paddingTop: 12,
-                      }}
-                    >
+
+                  {lancItems.length > 0 ? (
+                    // Lista dos produtos já adicionados. Com muitos itens só esta
+                    // lista rola — o resto do formulário continua à vista.
+                    <div style={{ marginTop: 10, borderTop: "1px solid #f3f4f6", maxHeight: 132, overflowY: "auto" }}>
                       {lancItems.map((item, idx) => (
                         <div
                           key={idx}
@@ -14779,170 +14724,62 @@ export default function RocasClient({
                             display: "flex",
                             justifyContent: "space-between",
                             alignItems: "center",
-                            padding: "8px 0",
+                            gap: 10,
+                            padding: "6px 0",
                             borderBottom: "1px solid #f9fafb",
                           }}
                         >
                           <span style={{ fontSize: 13, color: NAVY }}>
-                            <strong>{item.produtoNome}</strong> ·{" "}
-                            {fmtNum(item.quantidade, 0)} ×{" "}
-                            {fmtCurrency(item.preco)}
+                            <strong>{item.produtoNome}</strong> · {fmtNum(item.quantidade, 0)} × {fmtCurrency(item.preco)}
                             {item.bandeja > 0 && (
-                              <span style={{ color: ORANGE }}>
-                                {" "}
-                                · bandeja {fmtCurrency(item.bandeja)}/cx
-                              </span>
+                              <span style={{ color: ORANGE }}> · bandeja {fmtCurrency(item.bandeja)}/cx</span>
                             )}
-                            {item.nrDoc && (
-                              <span style={{ color: "#6b7280" }}>
-                                {" "}
-                                · Nº Doc. {item.nrDoc}
-                              </span>
-                            )}
+                            {item.nrDoc && <span style={{ color: "#6b7280" }}> · Nº Doc. {item.nrDoc}</span>}
                           </span>
-                          <div
-                            style={{
-                              display: "flex",
-                              gap: 12,
-                              alignItems: "center",
-                            }}
-                          >
-                            <span
-                              style={{
-                                fontSize: 13,
-                                fontWeight: 600,
-                                color: GREEN,
-                              }}
-                            >
+                          <div style={{ display: "flex", gap: 10, alignItems: "center", flexShrink: 0 }}>
+                            <span style={{ fontSize: 13, fontWeight: 600, color: GREEN }}>
                               {fmtCurrency(item.quantidade * item.preco)}
                             </span>
                             <button
                               onClick={() => removeLancItem(idx)}
-                              style={{
-                                background: "none",
-                                border: "none",
-                                cursor: "pointer",
-                                color: PINK,
-                                padding: 4,
-                              }}
+                              aria-label="Tirar produto"
+                              style={{ background: "none", border: "none", cursor: "pointer", color: PINK, padding: 4 }}
                             >
-                              <FontAwesomeIcon
-                                icon={faXmark}
-                                style={{ fontSize: 14 }}
-                              />
+                              <FontAwesomeIcon icon={faXmark} style={{ fontSize: 14 }} />
                             </button>
                           </div>
                         </div>
                       ))}
                     </div>
-                  )}
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      marginTop: 12,
-                      paddingTop: 12,
-                      borderTop: "1.5px solid #e5e7eb",
-                    }}
-                  >
-                    <span style={{ fontSize: 13, color: "#6b7280" }}>
-                      Total geral
-                    </span>
-                    <span
-                      style={{ fontSize: 16, fontWeight: 700, color: NAVY }}
-                    >
-                      {fmtCurrency(
-                        lancItems.reduce(
-                          (s, i) => s + i.quantidade * i.preco,
-                          0,
-                        ),
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    border: "1.5px solid #e5e7eb",
-                    borderRadius: 12,
-                    padding: 18,
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: 14,
-                      fontWeight: 700,
-                      color: NAVY,
-                      marginBottom: 4,
-                    }}
-                  >
-                    Insumos
-                  </div>
-                  <div
-                    style={{ fontSize: 12, color: "#6b7280", marginBottom: 14 }}
-                  >
-                    Custos de materiais utilizados neste lançamento.
-                  </div>
-                  <FormField label="Combustível (R$)">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={lancForm.combustivel}
-                      onChange={(e) =>
-                        setLancForm((f) => ({
-                          ...f,
-                          combustivel: e.target.value,
-                        }))
-                      }
-                      style={inputStyle}
-                    />
-                  </FormField>
-                  {lancItems.some((i) => i.bandeja > 0) && (
-                    <p
-                      style={{
-                        fontSize: 11,
-                        color: ORANGE,
-                        margin: "10px 0 0",
-                      }}
-                    >
-                      Total de embalagem:{" "}
-                      <strong>
-                        {fmtCurrency(
-                          lancItems.reduce(
-                            (s, i) => s + i.bandeja * i.quantidade,
-                            0,
-                          ),
-                        )}
-                      </strong>
+                  ) : (
+                    <p style={{ margin: "8px 0 0", fontSize: 12, color: "#9ca3af" }}>
+                      Escolha o produto, a quantidade e clique em Adicionar. Pode adicionar mais de um.
                     </p>
                   )}
+                  <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "baseline", gap: 14, flexWrap: "wrap", marginTop: 8, paddingTop: 8, borderTop: "1.5px solid #e5e7eb" }}>
+                    {lancItems.some((i) => i.bandeja > 0) && (
+                      <span style={{ fontSize: 12, color: ORANGE }}>
+                        Embalagem:{" "}
+                        <strong>{fmtCurrency(lancItems.reduce((s, i) => s + i.bandeja * i.quantidade, 0))}</strong>
+                      </span>
+                    )}
+                    <span style={{ fontSize: 13, color: "#6b7280" }}>
+                      Total geral
+                      <strong style={{ fontSize: 19, color: NAVY, marginLeft: 8 }}>
+                        {fmtCurrency(lancItems.reduce((s, i) => s + i.quantidade * i.preco, 0))}
+                      </strong>
+                    </span>
+                  </div>
                 </div>
 
                 {lancError && (
-                  <div
-                    style={{
-                      color: PINK,
-                      fontSize: 13,
-                      background: "#fee2e2",
-                      borderRadius: 8,
-                      padding: "8px 12px",
-                    }}
-                  >
+                  <div style={{ color: PINK, fontSize: 13, background: "#fee2e2", borderRadius: 8, padding: "8px 12px" }}>
                     {lancError}
                   </div>
                 )}
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  gap: 12,
-                  padding: "16px 28px 24px",
-                  borderTop: "1px solid #f3f4f6",
-                }}
-              >
+              <div className="lanc-m-rodape" style={{ display: "flex", gap: 12, padding: "12px 22px 16px", borderTop: "1px solid #f3f4f6", background: "#fff" }}>
                 <button
                   onClick={() => setShowLancModal(false)}
                   style={{
@@ -14951,7 +14788,7 @@ export default function RocasClient({
                     color: "#374151",
                     border: "none",
                     borderRadius: 8,
-                    padding: "11px 0",
+                    padding: "12px 0",
                     fontSize: 14,
                     fontWeight: 600,
                     cursor: "pointer",
@@ -14968,9 +14805,9 @@ export default function RocasClient({
                     color: "#fff",
                     border: "none",
                     borderRadius: 8,
-                    padding: "11px 0",
-                    fontSize: 14,
-                    fontWeight: 600,
+                    padding: "12px 0",
+                    fontSize: 15,
+                    fontWeight: 700,
                     cursor: "pointer",
                   }}
                 >

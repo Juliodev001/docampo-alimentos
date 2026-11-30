@@ -1103,3 +1103,49 @@ html::-webkit-scrollbar-thumb:hover {
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
 }
+
+/* ══════════════════════════════════════════════════════════
+   Controle de Roça no celular — aba Lançamentos e o modal
+   "Novo Lançamento de Produção" (usados pelo atendente/vendedor
+   direto do telefone). No computador nada muda.
+   ══════════════════════════════════════════════════════════ */
+.lanc-cards { display: none; }
+@media (max-width: 767px) {
+  .rocas-cabecalho { margin-bottom: 10px !important; }
+  .rocas-cabecalho h1, .rocas-cabecalho h1 span { font-size: 20px !important; }
+  .rocas-cabecalho p { display: none; }
+  .rocas-abas { margin-bottom: 14px !important; }
+  .rocas-abas button { padding: 8px 12px !important; }
+
+  /* Campos com 16px: o celular não dá zoom ao tocar no campo. */
+  .rocas-page input, .rocas-page select, .rocas-page textarea { font-size: 16px !important; }
+
+  /* Barra de ações: Novo lançamento e busca em cima, o resto 2 por linha. */
+  .lanc-toolbar { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px !important; padding: 10px !important; }
+  .lanc-toolbar > button { justify-content: center; font-size: 13px !important; padding: 8px 10px !important; min-width: 0; }
+  .lanc-tb-novo { order: -2; grid-column: 1 / -1; }
+  .lanc-tb-busca { order: -1; grid-column: 1 / -1; min-width: 0 !important; }
+
+  .lanc-resumo { gap: 4px 14px !important; padding: 8px 12px !important; font-size: 12px !important; }
+  .lanc-sep { display: none; }
+  .so-desktop { display: none; }
+
+  /* Lista: a tabela larga dá lugar a cartões. */
+  .lanc-tabela { display: none; }
+  .lanc-cards { display: block; }
+
+  /* Modal de lançamento: tela cheia, campos em 2 colunas, botões sempre à vista embaixo. */
+  .lanc-modal {
+    top: 0 !important; left: 0 !important; transform: none !important;
+    width: 100% !important; max-width: 100% !important;
+    height: 100dvh; max-height: 100dvh !important; border-radius: 0 !important;
+  }
+  .lanc-modal > div:first-child { padding: 10px 14px !important; }
+  .lanc-modal > div:nth-child(2) { padding: 10px 14px !important; gap: 10px !important; }
+  .lanc-m-linha1, .lanc-m-linha2, .lanc-m-prod {
+    display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px !important;
+  }
+  .lanc-m-linha1 > *, .lanc-m-linha2 > *, .lanc-m-prod > * { min-width: 0 !important; }
+  .lanc-m-cheia { grid-column: 1 / -1; }
+  .lanc-m-rodape { position: sticky; bottom: 0; padding: 10px 14px !important; z-index: 2; }
+}
