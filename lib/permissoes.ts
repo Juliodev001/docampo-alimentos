@@ -49,6 +49,7 @@ export const MODULOS: Modulo[] = [
 /** Abas do Controle de Roça (ids iguais aos de TABS em rocas-client.tsx). */
 export const ABAS_ROCAS: { id: string; label: string }[] = [
   { id: 'dashboard',          label: 'Dashboard' },
+  { id: 'resumo',             label: 'Resumo' },
   { id: 'produtores',         label: 'Produtores' },
   { id: 'rocas',              label: 'Roças' },
   { id: 'meeiros',            label: 'Meeiros' },
@@ -115,6 +116,7 @@ const API_PERMISSOES: { rota: string; chaves: string[]; escrita?: string[] }[] =
   { rota: 'relatorio-produtor',     chaves: ['demonstrativos', 'relatorios', 'rocas:pagamento-produtor'] },
   { rota: 'relatorios',             chaves: ['relatorios'] },
   { rota: 'rocas',                  chaves: ['rocas:rocas', 'rocas:dashboard'] },
+  { rota: 'rocas/resumo',           chaves: ['rocas:resumo'] },
   { rota: 'romaneios',              chaves: ['pedidos'] },
   { rota: 'saida-lavoura',          chaves: ['demonstrativos'] },
   { rota: 'tipos-custo',            chaves: ['despesas'] },

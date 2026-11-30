@@ -31,6 +31,7 @@ import { useToast } from "@/components/toast";
 import { arredondarCaixas, calcularFechamento } from "@/lib/fechamento-calc";
 import { hojeISO } from "@/lib/utils";
 import SelectBusca from "@/components/select-busca";
+import ResumoTab from "./resumo-tab";
 import { EMPRESA_NOME } from "@/lib/empresa";
 
 const GREEN = "#5ab952";
@@ -160,6 +161,7 @@ const TIPO_COLORS: Record<string, string> = {
 };
 const TABS = [
   { id: "dashboard", label: "Dashboard" },
+  { id: "resumo", label: "Resumo" },
   { id: "produtores", label: "Produtores" },
   { id: "rocas", label: "Roças" },
   { id: "meeiros", label: "Meeiros" },
@@ -2854,6 +2856,8 @@ export default function RocasClient({
           </button>
         ))}
       </div>
+
+      {activeTab === "resumo" && <ResumoTab />}
 
       {activeTab === "dashboard" && (
         <div>
