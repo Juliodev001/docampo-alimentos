@@ -116,8 +116,34 @@ export default function MeusLancamentos({ colheitas, usuarioId, usuarioNome }: {
     <div style={{ background: "#fff", borderRadius: 12, padding: "12px 14px", boxShadow: "0 1px 4px rgba(0,0,0,0.07)", marginBottom: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
         <span style={{ fontSize: 14, fontWeight: 700, color: NAVY }}>Seus lançamentos · {rotuloDia}</span>
-        <span style={{ fontSize: 12, color: GRAY }}>
-          7 dias: <strong style={{ color: NAVY }}>{fmtQ(semana.caixas)} cx</strong> · <strong style={{ color: GREEN }}>{fmtR(semana.valor)}</strong>
+        <span style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 12, color: GRAY }}>
+          <span>
+            7 dias: <strong style={{ color: NAVY }}>{fmtQ(semana.caixas)} cx</strong> · <strong style={{ color: GREEN }}>{fmtR(semana.valor)}</strong>
+          </span>
+          {/* Relatório do dia escolhido pelo WhatsApp (discreto, sempre à mão). */}
+          <button
+            type="button"
+            onClick={enviarRelatorio}
+            disabled={!hoje}
+            title={`Enviar relatório ${ehHoje ? "de hoje" : `de ${rotuloDia}`} pelo WhatsApp`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              padding: "3px 10px",
+              borderRadius: 999,
+              border: "1px solid #86efac",
+              background: "#fff",
+              color: "#15803d",
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <FontAwesomeIcon icon={faWhatsapp} style={{ fontSize: 13, color: "#25d366" }} />
+            Enviar relatório
+          </button>
         </span>
       </div>
 
@@ -158,38 +184,6 @@ export default function MeusLancamentos({ colheitas, usuarioId, usuarioNome }: {
           );
         })}
       </div>
-
-      {/* Sempre visível e com a cara do WhatsApp: mesmo num dia sem
-          lançamento a pessoa pode avisar que não lançou nada. */}
-      <button
-        type="button"
-        onClick={enviarRelatorio}
-        disabled={!hoje}
-        style={{
-          marginTop: 10,
-          width: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 8,
-          padding: "9px 12px",
-          borderRadius: 8,
-          border: "none",
-          background: "#25d366",
-          color: "#fff",
-          fontSize: 14,
-          fontWeight: 700,
-          cursor: "pointer",
-        }}
-      >
-        <FontAwesomeIcon icon={faWhatsapp} style={{ fontSize: 18 }} />
-        Enviar relatório {ehHoje ? "de hoje" : `de ${rotuloDia}`} pelo WhatsApp
-      </button>
-      {sel.n === 0 && (
-        <p style={{ margin: "4px 0 0", fontSize: 11, color: GRAY, textAlign: "center" }}>
-          Você ainda não tem lançamento {ehHoje ? "hoje" : "neste dia"} — o relatório vai dizer isso.
-        </p>
-      )}
     </div>
   );
 }
