@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'motion/react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronLeft, faCircleExclamation, faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
 import { calcularFechamento } from '@/lib/fechamento-calc'
+import { hojeISO } from '@/lib/utils'
 
 const GREEN = '#5ab952'
 const NAVY = '#2d3561'
@@ -24,14 +25,25 @@ type Colheita = {
 type Vale = { id: string; valor: number; data: string; observacao: string | null }
 
 function fmtBRL(v: number) { return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) }
-function fmtDate(d: string) { return new Date(d).toLocaleDateString('pt-BR') }
+function fmtDate(d: string) { return new Date(d).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) }
+const fmtDia = (ds: string) => `${ds.slice(8, 10)}/${ds.slice(5, 7)}/${ds.slice(0, 4)}`
+/** Soma dias a uma data AAAA-MM-DD sem passar pelo fuso do aparelho. */
+function somarDias(ds: string, n: number) {
+  const d = new Date(`${ds}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+type Periodo = { ini: string; fim: string }
+const diaPago = (periodos: Periodo[], ds: string) => periodos.some(p => ds >= p.ini && ds <= p.fim)
 
 export default function NovoFechamento() {
   const router = useRouter()
   const [produtores, setProdutores] = useState<Produtor[]>([])
   const [produtorId, setProdutorId] = useState('')
-  const hoje = new Date().toISOString().slice(0, 10)
-  const primeiroDiaMes = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10)
+  // Datas no fuso do Brasil: com toISOString() a tela já mostrava o dia
+  // seguinte depois das 21h.
+  const hoje = hojeISO()
+  const primeiroDiaMes = `${hoje.slice(0, 8)}01`
   const [dataInicio, setDataInicio] = useState(primeiroDiaMes)
   const [dataFim, setDataFim] = useState(hoje)
   const [dataPagamento, setDataPagamento] = useState(hoje)
@@ -47,6 +59,10 @@ export default function NovoFechamento() {
   const [valesSelecionados, setValesSelecionados] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // Fechamentos já feitos do produtor e os dias em que ele tem colheita —
+  // servem para achar o que está em aberto e travar pagamento em dobro.
+  const [periodosPagos, setPeriodosPagos] = useState<Periodo[]>([])
+  const [diasColheita, setDiasColheita] = useState<string[]>([])
 
   useEffect(() => {
     fetch('/api/produtores').then(r => r.json()).then(d => setProdutores(Array.isArray(d) ? d : []))
@@ -55,25 +71,39 @@ export default function NovoFechamento() {
       .then(d => { if (d.valor) setValorEmbalagem(d.valor) })
   }, [])
 
-  // Ao selecionar produtor: detecta período em aberto e já busca colheitas
+  // Ao selecionar produtor: o período começa no dia seguinte ao último
+  // fechamento (ou, sem fechamento, na primeira colheita em aberto — antes era
+  // sempre o dia 1º do mês e as colheitas do mês anterior ficavam de fora).
   useEffect(() => {
     if (!produtorId) return
-    const hoje = new Date().toISOString().slice(0, 10)
-    fetch(`/api/fechamento?produtorId=${encodeURIComponent(produtorId)}`)
-      .then(r => r.json())
-      .then((fechamentos: { dataFim: string }[]) => {
-        let inicio: string
-        if (Array.isArray(fechamentos) && fechamentos.length > 0) {
-          const lastFim = new Date(fechamentos.sort((a, b) => new Date(b.dataFim).getTime() - new Date(a.dataFim).getTime())[0].dataFim)
-          lastFim.setUTCDate(lastFim.getUTCDate() + 1)
-          inicio = lastFim.toISOString().slice(0, 10)
-        } else {
-          inicio = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10)
-        }
-        setDataInicio(inicio)
-        setDataFim(hoje)
-      })
+    const hojeBR = hojeISO()
+    Promise.all([
+      fetch(`/api/fechamento?produtorId=${encodeURIComponent(produtorId)}`).then(r => r.json()),
+      fetch(`/api/colheita?produtorId=${encodeURIComponent(produtorId)}`).then(r => r.json()),
+    ]).then(([fechamentos, todas]: [{ dataInicio: string; dataFim: string }[], { data: string }[]]) => {
+      const periodos = (Array.isArray(fechamentos) ? fechamentos : [])
+        .map(f => ({ ini: f.dataInicio.slice(0, 10), fim: f.dataFim.slice(0, 10) }))
+      const dias = [...new Set((Array.isArray(todas) ? todas : []).map(c => c.data.slice(0, 10)))].sort()
+      setPeriodosPagos(periodos)
+      setDiasColheita(dias)
+      const ultimoFim = periodos.reduce((m, p) => (p.fim > m ? p.fim : m), '')
+      const primeiroAberto = dias.find(ds => !diaPago(periodos, ds))
+      const inicio = ultimoFim ? somarDias(ultimoFim, 1) : (primeiroAberto ?? `${hojeBR.slice(0, 8)}01`)
+      setDataInicio(inicio < hojeBR ? inicio : hojeBR)
+      setDataFim(hojeBR)
+    }).catch(() => { setPeriodosPagos([]); setDiasColheita([]) })
   }, [produtorId])
+
+  // Dias com colheita já pagos que o período escolhido engloba (pagaria duas
+  // vezes) e dias ainda em aberto que ficaram fora do período (sumiriam da conta).
+  const diasDoProdutor = produtorId ? diasColheita : []
+  const diasJaPagos = diasDoProdutor.filter(ds => ds >= dataInicio && ds <= dataFim && diaPago(periodosPagos, ds))
+  const diasAbertosFora = diasDoProdutor.filter(ds => (ds < dataInicio || ds > dataFim) && !diaPago(periodosPagos, ds))
+  // Dá para trazer os dias de fora só se esticar o período não passar por cima de um fechamento pago.
+  const novoInicio = diasAbertosFora.length > 0 ? [diasAbertosFora[0], dataInicio].sort()[0] : dataInicio
+  const novoFim = diasAbertosFora.length > 0 ? [diasAbertosFora[diasAbertosFora.length - 1], dataFim].sort()[1] : dataFim
+  const podeIncluirFora = diasAbertosFora.length > 0 &&
+    !diasDoProdutor.some(ds => ds >= novoInicio && ds <= novoFim && diaPago(periodosPagos, ds))
 
   useEffect(() => {
     if (produtorId && dataInicio && dataFim) buscarColheitas()
@@ -151,6 +181,13 @@ export default function NovoFechamento() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!produtorId || !dataInicio || !dataFim || !dataPagamento) { setError('Preencha todos os campos obrigatórios'); return }
+    if (dataFim < dataInicio) { setError('A data fim está antes da data início.'); return }
+    if (diasJaPagos.length > 0) {
+      setError(`O período inclui dias que já foram pagos em outro fechamento (${diasJaPagos.map(fmtDia).join(', ')}). Ajuste as datas para não pagar duas vezes.`)
+      return
+    }
+    if (diasAbertosFora.length > 0 &&
+      !window.confirm(`As colheitas de ${diasAbertosFora.map(fmtDia).join(', ')} ficam FORA deste fechamento e continuam em aberto. Salvar mesmo assim?`)) return
     setLoading(true); setError('')
     const res = await fetch('/api/fechamento', {
       method: 'POST',
@@ -220,6 +257,25 @@ export default function NovoFechamento() {
                   <input type="date" value={dataFim} onChange={e => setDataFim(e.target.value)} required style={inp} />
                 </div>
               </div>
+
+              {diasJaPagos.length > 0 && (
+                <div style={{ padding: '10px 14px', borderRadius: 10, background: '#fef2f2', border: '1.5px solid #fecaca', color: PINK, fontSize: 13 }}>
+                  <strong>Período passa por cima de um fechamento já feito.</strong> Os dias {diasJaPagos.map(fmtDia).join(', ')} já foram pagos. Ajuste as datas para não pagar duas vezes.
+                </div>
+              )}
+              {diasAbertosFora.length > 0 && (
+                <div style={{ padding: '10px 14px', borderRadius: 10, background: '#fff7ed', border: '1.5px solid #fed7aa', color: '#9a3412', fontSize: 13 }}>
+                  <strong>Colheitas em aberto fora do período:</strong> {diasAbertosFora.map(fmtDia).join(', ')}.
+                  {podeIncluirFora ? (
+                    <button type="button" onClick={() => { setDataInicio(novoInicio); setDataFim(novoFim) }}
+                      style={{ display: 'block', marginTop: 8, padding: '6px 12px', borderRadius: 8, border: 'none', background: ORANGE, color: 'white', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>
+                      Incluir no fechamento ({fmtDia(novoInicio)} a {fmtDia(novoFim)})
+                    </button>
+                  ) : (
+                    <span> Eles ficam antes de um fechamento já feito; para pagá-los, lance o valor em Créditos ou acerte o fechamento antigo.</span>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label style={lbl}>Data de pagamento *</label>
