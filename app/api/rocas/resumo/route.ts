@@ -12,8 +12,8 @@ import { getSession } from '@/lib/session'
 // Entrada  = caixas líquidas (quantidade − descarte) × preço do lançamento,
 //            a mesma conta do fechamento (lib/fechamento-calc.ts).
 // Venda    = itens de pedidos PDV/VENDA não cancelados, pelo valor do item
-//            (já com desconto). O item guarda o NOME do produto, então a venda
-//            é ligada ao produto cadastrado pelo nome.
+//            (já com desconto). A venda é ligada ao produto pelo id gravado
+//            no item; vendas antigas, sem id, ainda pelo nome.
 
 type Periodo = 'dia' | 'semana' | 'mes'
 
@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
       select: {
         id: true, numero: true, tipo: true, data: true,
         cliente: { select: { nome: true } },
-        itens: { select: { produto: true, unidade: true, quantidade: true, valorUnit: true, total: true } },
+        itens: { select: { produto: true, produtoId: true, unidade: true, quantidade: true, valorUnit: true, total: true } },
       },
       orderBy: [{ data: 'asc' }, { numero: 'asc' }],
     }),
@@ -91,7 +91,9 @@ export async function GET(req: NextRequest) {
   const porNome = new Map<string, string>()
   for (const pr of produtos) if (!porNome.has(normalizar(pr.nome))) porNome.set(normalizar(pr.nome), pr.id)
   const avulsos = new Map<string, { id: string; nome: string; unidade: string }>()
-  const chaveVenda = (nome: string, unidade: string) => {
+  const idsProdutos = new Set(produtos.map(pr => pr.id))
+  const chaveVenda = (nome: string, unidade: string, produtoId?: string | null) => {
+    if (produtoId && idsProdutos.has(produtoId)) return produtoId
     const id = porNome.get(normalizar(nome))
     if (id) return id
     const k = `nome:${normalizar(nome)}`
@@ -118,7 +120,7 @@ export async function GET(req: NextRequest) {
   }
   for (const ped of pedidos) {
     for (const it of ped.itens) {
-      const t = pegar(ymd(ped.data), chaveVenda(it.produto, it.unidade))
+      const t = pegar(ymd(ped.data), chaveVenda(it.produto, it.unidade, it.produtoId))
       t.vendaQtd += it.quantidade
       t.vendaValor += Number(it.total)
       t.nVendas += 1
@@ -157,7 +159,7 @@ export async function GET(req: NextRequest) {
       })),
       vendas: pedidos.flatMap(ped => ped.itens.map((it, i) => ({
         id: `${ped.id}-${i}`,
-        produtoId: chaveVenda(it.produto, it.unidade),
+        produtoId: chaveVenda(it.produto, it.unidade, it.produtoId),
         numero: ped.numero,
         tipo: ped.tipo,
         cliente: ped.cliente?.nome ?? '—',

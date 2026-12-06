@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getSession } from '@/lib/session'
 import { sincronizarEstoqueDoPedido, removerEstoqueDoPedido } from '@/lib/estoque-pedido'
 import { sincronizarTituloDoPedido } from '@/lib/titulo-pedido'
+import { vincularProdutos } from '@/lib/produto-item'
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession()
@@ -30,6 +31,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const frete = Number(body.frete) || 0
     const outrasTaxas = Number(body.outrasTaxas) || 0
     const subtotal = body.itens.reduce((s: number, it: { total: number }) => s + Number(it.total), 0)
+    // Mantém o item ligado ao produto cadastrado (pelo id, ou pelo nome quando a tela não manda o id).
+    const itensVinc = await vincularProdutos(body.itens as { produto: string; produtoId?: string | null; unidade: string; quantidade: number; valorUnit: number; desconto: number; total: number }[])
     const pedido = await prisma.$transaction(async tx => {
       await tx.itemPedido.deleteMany({ where: { pedidoId: id } })
       return tx.pedido.update({
@@ -38,8 +41,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
           frete, outrasTaxas,
           totalValor: subtotal + frete + outrasTaxas,
           itens: {
-            create: body.itens.map((it: { produto: string; unidade: string; quantidade: number; valorUnit: number; desconto: number; total: number }) => ({
+            create: itensVinc.map(it => ({
               produto:    it.produto,
+              produtoId:  it.produtoId,
               unidade:    (it.unidade ?? 'CAIXA') as never,
               quantidade: it.quantidade,
               valorUnit:  it.valorUnit,
@@ -59,6 +63,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       status: pedido.status,
       data:   pedido.data,
       itens:  pedido.itens.map(it => ({
+        produtoId:  it.produtoId,
         produto:    it.produto,
         quantidade: it.quantidade,
         valorUnit:  String(it.valorUnit),
@@ -93,6 +98,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       status: pedido.status,
       data:   pedido.data,
       itens:  pedido.itens.map(it => ({
+        produtoId:  it.produtoId,
         produto:    it.produto,
         quantidade: it.quantidade,
         valorUnit:  String(it.valorUnit),

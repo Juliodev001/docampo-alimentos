@@ -48,10 +48,9 @@ export async function sincronizarEstoqueDoPedido(pedido: {
     if (it.quantidade <= 0) continue
 
     /**
-     * O ItemPedido guarda só o NOME do produto, não o id. Na criação o id vem
-     * junto no corpo da requisição; na edição sobra o nome, que vira o caminho
-     * de volta ao cadastro. Produto avulso não tem cadastro — não acha e não
-     * mexe em estoque, que é o certo.
+     * O ItemPedido guarda o id do produto (lib/produto-item.ts). Item antigo,
+     * gravado antes disso, ainda é achado pelo nome. Produto avulso não tem
+     * cadastro — não acha e não mexe em estoque, que é o certo.
      */
     const produto = it.produtoId
       ? await prisma.produto.findUnique({

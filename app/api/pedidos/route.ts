@@ -4,6 +4,7 @@ import { getSession } from '@/lib/session'
 import { s } from '@/lib/serialize'
 import { sincronizarEstoqueDoPedido } from '@/lib/estoque-pedido'
 import { sincronizarTituloDoPedido, ehCarteira } from '@/lib/titulo-pedido'
+import { vincularProdutos } from '@/lib/produto-item'
 
 export async function GET() {
   const session = await getSession()
@@ -39,10 +40,10 @@ export async function POST(req: NextRequest) {
 
   // Total sempre recalculado no servidor — nunca confiar no valor vindo do cliente
   type ItemPedido = { produtoId?: string; produto: string; unidade: string; quantidade: number; valorUnit: number; desconto?: number; total: number }
-  const itensCalc: ItemPedido[] = (itens as ItemPedido[]).map(it => ({
+  const itensCalc = await vincularProdutos((itens as ItemPedido[]).map(it => ({
     ...it,
     total: Math.max(0, (Number(it.quantidade) || 0) * (Number(it.valorUnit) || 0) - (Number(it.desconto) || 0)),
-  }))
+  })))
   const subtotal   = itensCalc.reduce((s: number, it: ItemPedido) => s + it.total, 0)
   const totalValor = subtotal + (frete ?? 0) + (outrasTaxas ?? 0)
 
@@ -68,6 +69,7 @@ export async function POST(req: NextRequest) {
       itens: {
         create: itensCalc.map(it => ({
           produto:    it.produto,
+          produtoId:  it.produtoId,
           unidade:    (it.unidade ?? 'CAIXA') as never,
           quantidade: it.quantidade,
           valorUnit:  it.valorUnit,
@@ -86,8 +88,8 @@ export async function POST(req: NextRequest) {
     tipo:   pedido.tipo,
     status: pedido.status,
     data:   pedido.data,
-    itens:  (itens as ItemPedido[]).map(it => ({
-      produtoId:  it.produtoId ?? null,
+    itens:  itensCalc.map(it => ({
+      produtoId:  it.produtoId,
       produto:    it.produto,
       quantidade: it.quantidade,
       valorUnit:  it.valorUnit,
