@@ -33,6 +33,8 @@ import { hojeISO } from "@/lib/utils";
 import SelectBusca from "@/components/select-busca";
 import ResumoTab from "./resumo-tab";
 import MeusLancamentos from "./meus-lancamentos";
+import RelatorioLancamentos from "./relatorio-lancamentos";
+import { faWhatsapp } from "@fortawesome/free-brands-svg-icons";
 import FilaOffline from "./fila-offline-aviso";
 import { guardarNaFila, ehFalhaDeRede } from "./fila-offline";
 import { EMPRESA_NOME } from "@/lib/empresa";
@@ -119,6 +121,8 @@ type Colheita = {
   bandeja: number;
   /** Quem lançou — usado no painel "Seus lançamentos". */
   responsavelId?: string | null;
+  /** Quando o lançamento foi registrado (data e hora). */
+  createdAt?: string;
 };
 
 type ParceiroProp = {
@@ -779,6 +783,7 @@ export default function RocasClient({
   const tabsVisiveis = abasPermitidas
     ? TABS.filter((t) => abasPermitidas.includes(t.id))
     : TABS;
+  const [showRelLanc, setShowRelLanc] = useState(false);
   const [activeTab, setActiveTabRaw] = useState(
     tabsVisiveis[0]?.id ?? "dashboard",
   );
@@ -2282,6 +2287,7 @@ export default function RocasClient({
             descarte: c.descarte ?? 0,
             bandeja: c.bandeja ?? 0,
             responsavelId: c.responsavelId ?? null,
+            createdAt: c.createdAt,
           });
         }
       } catch (e) {
@@ -4804,6 +4810,14 @@ export default function RocasClient({
       {activeTab === "lancamentos" && (
         <div>
           <FilaOffline />
+          {showRelLanc && (
+            <RelatorioLancamentos
+              colheitas={colheitas}
+              produtores={produtoresState.map((p) => ({ id: p.id, nome: p.nome, codigo: p.codigo, telefone: p.telefone }))}
+              meeiros={parceirosState.map((m) => ({ id: m.id, nome: m.nome, codigo: m.codigo, telefone: m.telefone, produtorNome: m.produtorNome }))}
+              onClose={() => setShowRelLanc(false)}
+            />
+          )}
           <MeusLancamentos colheitas={colheitas} usuarioId={usuarioId} usuarioNome={usuarioNome} />
           <div
             className="lanc-toolbar"
@@ -4920,6 +4934,27 @@ export default function RocasClient({
             >
               <FontAwesomeIcon icon={faFileLines} style={{ fontSize: 14 }} />{" "}
               Relatórios<span className="so-desktop">de lançamento</span>
+            </button>
+            <button
+              className="lanc-tb-whats"
+              onClick={() => setShowRelLanc(true)}
+              title="Enviar relatório de lançamentos do produtor ou do meeiro pelo WhatsApp (imagem)"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                background: "#fff",
+                color: "#15803d",
+                border: "1.5px solid #86efac",
+                borderRadius: 8,
+                padding: "8px 14px",
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <FontAwesomeIcon icon={faWhatsapp} style={{ fontSize: 15, color: "#25d366" }} />
+              Enviar relatório
             </button>
             <button
               className="lanc-tb-sync"

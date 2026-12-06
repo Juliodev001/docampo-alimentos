@@ -142,6 +142,7 @@ export default async function RocasPage() {
         descarte:        c.descarte,
         bandeja:         Number(c.bandeja),
         responsavelId:   c.responsavelId,
+        createdAt:       c.createdAt.toISOString(),
       }))}
       parceiros={parceiros.map(p => ({
         id:          p.id,
