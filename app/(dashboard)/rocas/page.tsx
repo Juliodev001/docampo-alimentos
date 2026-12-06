@@ -75,6 +75,7 @@ export default async function RocasPage() {
     <RocasClient
       abasPermitidas={abasPermitidas}
       usuarioId={session?.userId}
+      usuarioNome={session?.name}
       rocas={rocas.map(r => ({
         id:             r.id,
         codigo:         r.codigo,

@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo, useState, useSyncExternalStore } from "react";
+import { linkWhatsApp } from "@/lib/enviar-whatsapp";
 
 // Painel "Seus lançamentos" da aba Lançamentos: quanto o usuário logado lançou
-// no dia escolhido e nos últimos 7 dias. Feito para caber no celular: números
-// pequenos e uma fileira de dias que rola de lado.
+// no dia escolhido e nos últimos 7 dias, e o botão que manda o relatório desse
+// dia pelo WhatsApp (o atendente presta conta do que lançou). Feito para caber
+// no celular.
 
 const NAVY = "#2d3561";
 const GREEN = "#16a34a";
@@ -16,6 +18,10 @@ type ColheitaMin = {
   descarte: number;
   preco: number;
   responsavelId?: string | null;
+  produtorNome?: string | null;
+  produtoNome?: string;
+  parceiroNome?: string | null;
+  nrDoc?: string | null;
 };
 
 const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -30,7 +36,7 @@ function diaLocal(d: Date) {
 
 const semInscricao = () => () => {};
 
-export default function MeusLancamentos({ colheitas, usuarioId }: { colheitas: ColheitaMin[]; usuarioId?: string }) {
+export default function MeusLancamentos({ colheitas, usuarioId, usuarioNome }: { colheitas: ColheitaMin[]; usuarioId?: string; usuarioNome?: string | null }) {
   // "Hoje" vem do relógio do aparelho, não do servidor (que roda em UTC e,
   // depois das 21h, já estaria no dia seguinte). No servidor fica null.
   const hoje = useSyncExternalStore(semInscricao, () => diaLocal(new Date()), () => null);
@@ -66,6 +72,34 @@ export default function MeusLancamentos({ colheitas, usuarioId }: { colheitas: C
     { caixas: 0, valor: 0, n: 0 },
   );
   const maxCaixas = Math.max(1, ...[...porDia.values()].map((t) => t.caixas));
+
+  // Relatório do dia escolhido, em texto, para o WhatsApp.
+  function enviarRelatorio() {
+    if (!usuarioId || !diaSel) return;
+    const doDia = colheitas.filter((c) => c.responsavelId === usuarioId && c.data.slice(0, 10) === diaSel);
+    const dataBR = `${DIAS[new Date(`${diaSel}T12:00:00`).getDay()]} ${diaSel.slice(8, 10)}/${diaSel.slice(5, 7)}/${diaSel.slice(0, 4)}`;
+    const linhas = doDia.map((c, i) => {
+      const liquido = c.quantidadeTotal - c.descarte;
+      const extra = [
+        c.descarte > 0 ? `descarte ${fmtQ(c.descarte)}` : "",
+        c.parceiroNome ? `Meeiro: ${c.parceiroNome}` : "",
+        c.nrDoc ? `Doc ${c.nrDoc}` : "",
+      ].filter(Boolean).join(" · ");
+      return `${i + 1}. ${c.produtorNome ?? "—"} — ${(c.produtoNome ?? "").toUpperCase()}\n` +
+        `   ${fmtQ(c.quantidadeTotal)} cx × ${fmtR(c.preco)} = ${fmtR(liquido * c.preco)}` +
+        (extra ? `\n   ${extra}` : "");
+    });
+    const texto = [
+      "*Relatório de lançamentos*",
+      `Data: ${dataBR}`,
+      `Lançado por: ${usuarioNome || "—"}`,
+      "",
+      ...linhas,
+      "",
+      `*Total do dia:* ${sel.n} lançamento${sel.n === 1 ? "" : "s"} · ${fmtQ(sel.caixas)} cx · ${fmtR(sel.valor)}`,
+    ].join("\n");
+    window.open(linkWhatsApp(null, texto), "_blank");
+  }
   const ehHoje = diaSel === hoje;
   const rotuloDia = !diaSel || ehHoje ? "Hoje" : `${DIAS[new Date(`${diaSel}T12:00:00`).getDay()]} ${diaSel.slice(8, 10)}/${diaSel.slice(5, 7)}`;
 
@@ -122,6 +156,28 @@ export default function MeusLancamentos({ colheitas, usuarioId }: { colheitas: C
           );
         })}
       </div>
+
+      <button
+        type="button"
+        onClick={enviarRelatorio}
+        disabled={sel.n === 0}
+        style={{
+          marginTop: 10,
+          width: "100%",
+          padding: "8px 12px",
+          borderRadius: 8,
+          border: `1.5px solid ${sel.n === 0 ? "#e5e7eb" : "#25d366"}`,
+          background: sel.n === 0 ? "#f9fafb" : "#f0fdf4",
+          color: sel.n === 0 ? "#9ca3af" : "#15803d",
+          fontSize: 13,
+          fontWeight: 600,
+          cursor: sel.n === 0 ? "not-allowed" : "pointer",
+        }}
+      >
+        {sel.n === 0
+          ? `Nenhum lançamento seu ${ehHoje ? "hoje" : "neste dia"}`
+          : `Enviar relatório ${ehHoje ? "de hoje" : "do dia"} pelo WhatsApp`}
+      </button>
     </div>
   );
 }

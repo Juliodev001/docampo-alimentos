@@ -3,11 +3,12 @@ import { useState, useEffect, useRef, Suspense } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
 import { calcularFechamento, arredondarCaixas } from '@/lib/fechamento-calc'
 import { EMPRESA_NOME } from '@/lib/empresa'
+import { enviarReciboWhatsApp } from '@/lib/enviar-whatsapp'
 
 const NAVY = '#2d3561'
 
 type Produto = { id: string; nome: string }
-type Parceiro = { id: string; nome: string; percentual: number; valorEmba: number }
+type Parceiro = { id: string; nome: string; telefone?: string | null; percentual: number; valorEmba: number }
 type Produtor = { nome: string; cpf: string | null; parceiros: Parceiro[] }
 type Colheita = {
   id: string; data: string; produto: Produto
@@ -55,13 +56,12 @@ function ImprimirPagamentoMeeiro() {
     setCapturing(true)
     try {
       const blob = await captureImage()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `recibo-meeiro-${meeiro?.nome ?? 'meeiro'}.jpg`
-      a.click()
-      URL.revokeObjectURL(url)
-      window.open('whatsapp://', '_blank')
+      // Celular: compartilha a imagem direto no WhatsApp. Computador: baixa a
+      // imagem e abre a conversa pelo telefone do cadastro.
+      await enviarReciboWhatsApp(blob, `recibo-meeiro-${meeiro?.nome ?? 'meeiro'}.jpg`, {
+        telefone: meeiro?.telefone,
+        texto: `Recibo do fechamento de ${meeiro?.nome ?? 'meeiro'} — Do Campo Alimentos`,
+      })
     } finally { setCapturing(false) }
   }
 

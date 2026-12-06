@@ -33,6 +33,8 @@ import { hojeISO } from "@/lib/utils";
 import SelectBusca from "@/components/select-busca";
 import ResumoTab from "./resumo-tab";
 import MeusLancamentos from "./meus-lancamentos";
+import FilaOffline from "./fila-offline-aviso";
+import { guardarNaFila, ehFalhaDeRede } from "./fila-offline";
 import { EMPRESA_NOME } from "@/lib/empresa";
 
 const GREEN = "#5ab952";
@@ -737,9 +739,11 @@ export default function RocasClient({
   fechamentosMeeiro: initialFechamentosMeeiro,
   abasPermitidas,
   usuarioId,
+  usuarioNome,
 }: {
   abasPermitidas?: string[];
   usuarioId?: string;
+  usuarioNome?: string | null;
   rocas: Roca[];
   produtores: Produtor[];
   colheitas: Colheita[];
@@ -2175,14 +2179,15 @@ export default function RocasClient({
         lancForm.meeiroIds.length > 0
           ? parceirosState.filter((p) => lancForm.meeiroIds.includes(p.id))
           : [null];
-      const novos: Colheita[] = [];
-      for (const meeiro of meeirosSelecionados) {
-        for (const item of lancItems) {
+      // Uma colheita por produto × meeiro, com o corpo pronto para a API —
+      // o mesmo corpo vai para a fila se faltar internet.
+      const envios = meeirosSelecionados.flatMap((meeiro) =>
+        lancItems.map((item) => {
           const percParceiro = meeiro?.percentual ?? 0;
-          const res = await fetch("/api/colheita", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
+          return {
+            meeiro,
+            item,
+            corpo: {
               data: lancForm.data,
               rocaId: lancForm.rocaId,
               produtoId: item.produtoId,
@@ -2194,7 +2199,60 @@ export default function RocasClient({
               nrDoc: item.nrDoc || null,
               percParceiro,
               percDono: 100 - percParceiro,
-            }),
+            } as Record<string, unknown>,
+          };
+        }),
+      );
+      // A entrada de estoque NÃO é lançada aqui: quem cuida disso é a própria
+      // API da colheita (ver lib/estoque-colheita), que faz o mesmo ao editar e
+      // ao excluir. Lançar também daqui contava a mesma caixa duas vezes — era
+      // o que dobrava o estoque. Além disso, a API desconta o descarte e
+      // respeita o estoque vinculado, o que este laço não fazia.
+      const bandejaTotalLanc = lancItems.reduce(
+        (s, i) => s + (i.bandeja || 0) * i.quantidade,
+        0,
+      );
+      const custoPayload = {
+        data: lancForm.data,
+        produtorId: lancForm.produtorId || null,
+        rocaId: lancForm.rocaId || null,
+        combustivel: parseFloat(lancForm.combustivel) || 0,
+        bandejaEmbalagem: bandejaTotalLanc,
+        valesDinheiro: parseFloat(lancForm.valesDinheiro) || 0,
+        creditos: parseFloat(lancForm.creditos) || 0,
+        debitosAnteriores: parseFloat(lancForm.debitosAnteriores) || 0,
+      };
+
+      // Sem internet: guarda no aparelho o que ainda não foi enviado.
+      const guardarSemSinal = (aPartirDe: number) => {
+        const nomeProdutor =
+          produtoresState.find((p) => p.id === lancForm.produtorId)?.nome ?? "—";
+        const caixas = lancItems.reduce((s, i) => s + i.quantidade, 0);
+        guardarNaFila({
+          resumo: `${fmtDate(lancForm.data)} · ${nomeProdutor} · ${fmtNum(caixas, 0)} cx`,
+          colheitas: envios.slice(aPartirDe).map((e) => e.corpo),
+          custo: custoPayload,
+        });
+        toast.success(
+          "Sem internet: lançamento guardado no aparelho",
+          "Ele será enviado sozinho quando o sinal voltar",
+        );
+        setShowLancModal(false);
+      };
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        guardarSemSinal(0);
+        return;
+      }
+
+      const novos: Colheita[] = [];
+      let enviadas = 0;
+      try {
+        for (; enviadas < envios.length; enviadas++) {
+          const { meeiro, item, corpo } = envios[enviadas];
+          const res = await fetch("/api/colheita", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(corpo),
           });
           if (!res.ok) {
             const err = await res.json().catch(() => ({}));
@@ -2226,35 +2284,28 @@ export default function RocasClient({
             responsavelId: c.responsavelId ?? null,
           });
         }
+      } catch (e) {
+        if (ehFalhaDeRede(e)) {
+          if (novos.length > 0) setColheitas((prev) => [...novos, ...prev]);
+          guardarSemSinal(enviadas);
+          return;
+        }
+        throw e;
       }
       setColheitas((prev) => [...novos, ...prev]);
-      // A entrada de estoque NÃO é lançada aqui: quem cuida disso é a própria
-      // API da colheita (ver lib/estoque-colheita), que faz o mesmo ao editar e
-      // ao excluir. Lançar também daqui contava a mesma caixa duas vezes — era
-      // o que dobrava o estoque. Além disso, a API desconta o descarte e
-      // respeita o estoque vinculado, o que este laço não fazia.
-      const bandejaTotalLanc = lancItems.reduce(
-        (s, i) => s + (i.bandeja || 0) * i.quantidade,
-        0,
-      );
-      const custoPayload = {
-        data: lancForm.data,
-        produtorId: lancForm.produtorId || null,
-        rocaId: lancForm.rocaId || null,
-        combustivel: parseFloat(lancForm.combustivel) || 0,
-        bandejaEmbalagem: bandejaTotalLanc,
-        valesDinheiro: parseFloat(lancForm.valesDinheiro) || 0,
-        creditos: parseFloat(lancForm.creditos) || 0,
-        debitosAnteriores: parseFloat(lancForm.debitosAnteriores) || 0,
-      };
-      const custoRes = await fetch("/api/lancamento-custo", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(custoPayload),
-      });
-      if (custoRes.ok) {
-        const c = await custoRes.json();
-        setCustosState((prev) => [c, ...prev]);
+      try {
+        const custoRes = await fetch("/api/lancamento-custo", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(custoPayload),
+        });
+        if (custoRes.ok) {
+          const c = await custoRes.json();
+          setCustosState((prev) => [c, ...prev]);
+        }
+      } catch (e) {
+        if (!ehFalhaDeRede(e)) throw e;
+        guardarNaFila({ resumo: `Custos de ${fmtDate(lancForm.data)}`, colheitas: [], custo: custoPayload });
       }
       toast.success("Lançamentos registrados", `${novos.length} item(ns)`);
       setShowLancModal(false);
@@ -4752,7 +4803,8 @@ export default function RocasClient({
 
       {activeTab === "lancamentos" && (
         <div>
-          <MeusLancamentos colheitas={colheitas} usuarioId={usuarioId} />
+          <FilaOffline />
+          <MeusLancamentos colheitas={colheitas} usuarioId={usuarioId} usuarioNome={usuarioNome} />
           <div
             className="lanc-toolbar"
             style={{
@@ -4867,7 +4919,7 @@ export default function RocasClient({
               }}
             >
               <FontAwesomeIcon icon={faFileLines} style={{ fontSize: 14 }} />{" "}
-              Relatórios<span className="so-desktop">&nbsp;de lançamento</span>
+              Relatórios<span className="so-desktop">de lançamento</span>
             </button>
             <button
               className="lanc-tb-sync"

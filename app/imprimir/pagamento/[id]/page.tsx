@@ -3,12 +3,13 @@ import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import { calcularFechamento, arredondarCaixas } from '@/lib/fechamento-calc'
 import { EMPRESA_NOME } from '@/lib/empresa'
+import { enviarReciboWhatsApp } from '@/lib/enviar-whatsapp'
 
 const NAVY = '#2d3561'
 
 type Produto = { id: string; nome: string }
 type Parceiro = { id: string; nome: string; percentual: number }
-type Produtor = { id: string; nome: string; cpf: string | null; codigo: string | null; inscricaoEstadual: string | null; parceiros: Parceiro[] }
+type Produtor = { id: string; nome: string; cpf: string | null; telefone?: string | null; codigo: string | null; inscricaoEstadual: string | null; parceiros: Parceiro[] }
 type Colheita = {
   id: string; data: string; produto: Produto
   quantidadeTotal: number; preco: number; qualidade: string | null
@@ -56,13 +57,12 @@ export default function ImprimirPagamento() {
     setCapturing(true)
     try {
       const blob = await captureImage()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `recibo-produtor-${fechamento?.produtor.nome ?? 'produtor'}.jpg`
-      a.click()
-      URL.revokeObjectURL(url)
-      window.open('whatsapp://', '_blank')
+      // Celular: compartilha a imagem direto no WhatsApp. Computador: baixa a
+      // imagem e abre a conversa pelo telefone do cadastro.
+      await enviarReciboWhatsApp(blob, `recibo-produtor-${fechamento?.produtor.nome ?? 'produtor'}.jpg`, {
+        telefone: fechamento?.produtor.telefone,
+        texto: `Recibo do fechamento de ${fechamento?.produtor.nome ?? 'produtor'} — Do Campo Alimentos`,
+      })
     } finally { setCapturing(false) }
   }
 

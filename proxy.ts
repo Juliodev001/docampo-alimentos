@@ -3,7 +3,8 @@ import { decrypt } from '@/lib/session'
 import { cookies } from 'next/headers'
 import { normalizarPermissoes, podeApi, podeRota, primeiraRota } from '@/lib/permissoes'
 
-const publicRoutes = ['/login', '/api/auth/logout']
+// sw.js e o manifest precisam abrir sem login: o navegador os busca sozinho.
+const publicRoutes = ['/login', '/api/auth/logout', '/sw.js', '/manifest.webmanifest']
 
 export default async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname

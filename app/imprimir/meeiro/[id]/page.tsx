@@ -3,12 +3,13 @@ import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import { arredondarCaixas } from '@/lib/fechamento-calc'
 import { EMPRESA_NOME } from '@/lib/empresa'
+import { enviarReciboWhatsApp } from '@/lib/enviar-whatsapp'
 
 const NAVY = '#2d3561'
 
 type Produto = { id: string; nome: string }
 type Produtor = { id: string; nome: string; codigo: string | null; cpf: string | null }
-type Parceiro = { id: string; nome: string; cpf: string | null; percentual: number; valorEmba: number; chavePix: string | null; produtor: Produtor }
+type Parceiro = { id: string; nome: string; cpf: string | null; telefone?: string | null; percentual: number; valorEmba: number; chavePix: string | null; produtor: Produtor }
 type Colheita = {
   id: string; data: string; produto: Produto
   quantidadeTotal: number; preco: number; qualidade: string | null
@@ -51,13 +52,12 @@ export default function ImprimirMeeiro() {
     setCapturing(true)
     try {
       const blob = await captureImage()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `recibo-meeiro-${data?.parceiro.nome ?? 'parceiro'}.jpg`
-      a.click()
-      URL.revokeObjectURL(url)
-      window.open('whatsapp://', '_blank')
+      // Celular: compartilha a imagem direto no WhatsApp. Computador: baixa a
+      // imagem e abre a conversa pelo telefone do cadastro.
+      await enviarReciboWhatsApp(blob, `recibo-meeiro-${data?.parceiro.nome ?? 'parceiro'}.jpg`, {
+        telefone: data?.parceiro.telefone,
+        texto: `Recibo de ${data?.parceiro.nome ?? 'meeiro'} — Do Campo Alimentos`,
+      })
     } finally { setCapturing(false) }
   }
 
