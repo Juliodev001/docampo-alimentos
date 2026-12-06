@@ -2,6 +2,8 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { linkWhatsApp } from "@/lib/enviar-whatsapp";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faWhatsapp } from "@fortawesome/free-brands-svg-icons";
 
 // Painel "Seus lançamentos" da aba Lançamentos: quanto o usuário logado lançou
 // no dia escolhido e nos últimos 7 dias, e o botão que manda o relatório desse
@@ -94,7 +96,7 @@ export default function MeusLancamentos({ colheitas, usuarioId, usuarioNome }: {
       `Data: ${dataBR}`,
       `Lançado por: ${usuarioNome || "—"}`,
       "",
-      ...linhas,
+      ...(linhas.length > 0 ? linhas : ["Nenhum lançamento neste dia."]),
       "",
       `*Total do dia:* ${sel.n} lançamento${sel.n === 1 ? "" : "s"} · ${fmtQ(sel.caixas)} cx · ${fmtR(sel.valor)}`,
     ].join("\n");
@@ -157,27 +159,37 @@ export default function MeusLancamentos({ colheitas, usuarioId, usuarioNome }: {
         })}
       </div>
 
+      {/* Sempre visível e com a cara do WhatsApp: mesmo num dia sem
+          lançamento a pessoa pode avisar que não lançou nada. */}
       <button
         type="button"
         onClick={enviarRelatorio}
-        disabled={sel.n === 0}
+        disabled={!hoje}
         style={{
           marginTop: 10,
           width: "100%",
-          padding: "8px 12px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 8,
+          padding: "9px 12px",
           borderRadius: 8,
-          border: `1.5px solid ${sel.n === 0 ? "#e5e7eb" : "#25d366"}`,
-          background: sel.n === 0 ? "#f9fafb" : "#f0fdf4",
-          color: sel.n === 0 ? "#9ca3af" : "#15803d",
-          fontSize: 13,
-          fontWeight: 600,
-          cursor: sel.n === 0 ? "not-allowed" : "pointer",
+          border: "none",
+          background: "#25d366",
+          color: "#fff",
+          fontSize: 14,
+          fontWeight: 700,
+          cursor: "pointer",
         }}
       >
-        {sel.n === 0
-          ? `Nenhum lançamento seu ${ehHoje ? "hoje" : "neste dia"}`
-          : `Enviar relatório ${ehHoje ? "de hoje" : "do dia"} pelo WhatsApp`}
+        <FontAwesomeIcon icon={faWhatsapp} style={{ fontSize: 18 }} />
+        Enviar relatório {ehHoje ? "de hoje" : `de ${rotuloDia}`} pelo WhatsApp
       </button>
+      {sel.n === 0 && (
+        <p style={{ margin: "4px 0 0", fontSize: 11, color: GRAY, textAlign: "center" }}>
+          Você ainda não tem lançamento {ehHoje ? "hoje" : "neste dia"} — o relatório vai dizer isso.
+        </p>
+      )}
     </div>
   );
 }
