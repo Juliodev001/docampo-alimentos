@@ -5,10 +5,10 @@ import MeusLancamentos, { diaLocal, textoRelatorioDia, type ColheitaMin } from "
 import { assinarFila, fotoDaFila, type LancamentoPendente } from "./fila-offline";
 import { linkWhatsApp } from "@/lib/enviar-whatsapp";
 
-// Aba Lançamentos NO CELULAR, com cara de aplicativo (Ideia A aprovada):
-// início com o que a pessoa lançou hoje, botão "+ Lançar" sempre no mesmo
-// canto e uma barra fixa embaixo (Início · Lançamentos · Relatórios · Conta).
-// Só aparece em telas de até 767 px (globals.css); no computador nada muda.
+// Aba Lançamentos com cara de aplicativo (Ideia A aprovada), no celular e no
+// computador: início com o que a pessoa lançou hoje, botão "+ Lançar" e a barra
+// Início · Lançamentos · Relatórios · Conta — no alto no computador, fixa
+// embaixo no celular (globals.css).
 // Em "Lançamentos" a lista completa de antes volta a aparecer (com busca e
 // filtros), escondida nas outras abas.
 
@@ -77,38 +77,39 @@ export default function LancamentosApp({
     window.open(linkWhatsApp(null, textoRelatorioDia(colheitas, usuarioId, usuarioNome, hoje)), "_blank");
   };
 
-  const itemNav = (id: AbaApp, rotulo: string, icone: React.ReactNode) => {
-    const ativo = aba === id;
-    return (
-      <button
-        type="button"
-        onClick={() => setAba(id)}
-        aria-current={ativo ? "page" : undefined}
-        style={{
-          flex: "1 1 0",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 3,
-          background: "none",
-          border: "none",
-          cursor: "pointer",
-          fontSize: 11,
-          fontWeight: ativo ? 700 : 500,
-          color: ativo ? NAVY : GRAY,
-          fontFamily: "inherit",
-        }}
-      >
-        {icone}
-        {rotulo}
-      </button>
-    );
-  };
-  const traco = (ativo: boolean) => (ativo ? NAVY : GRAY);
+  const itemNav = (id: AbaApp, rotulo: string, icone: React.ReactNode) => (
+    <button
+      type="button"
+      onClick={() => setAba(id)}
+      aria-current={aba === id ? "page" : undefined}
+      className="lanc-app-nav-item"
+    >
+      {icone}
+      {rotulo}
+    </button>
+  );
 
   return (
     <div className="lanc-app">
+      {/* Computador: barra no alto, com o "+ Lançar" à direita.
+          Celular: barra fixa embaixo e "+ Lançar" flutuando (globals.css). */}
+      <nav aria-label="Menu de lançamentos" className="lanc-app-nav">
+        {itemNav("inicio", "Início",
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg>)}
+        {itemNav("lista", "Lançamentos",
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>)}
+        {itemNav("relatorios", "Relatórios",
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>)}
+        {itemNav("conta", "Conta",
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>)}
+        {aba !== "conta" && (
+          <button type="button" onClick={onLancar} className="lanc-app-fab">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            Lançar
+          </button>
+        )}
+      </nav>
+
       {aba === "inicio" && (
         <>
           <div style={{ background: NAVY, color: "#fff", borderRadius: 16, padding: "16px 16px 48px", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
@@ -246,31 +247,6 @@ export default function LancamentosApp({
         </div>
       )}
 
-      {aba !== "conta" && (
-        <button
-          type="button"
-          onClick={onLancar}
-          className="lanc-app-fab"
-          style={{ position: "fixed", right: 16, bottom: 84, zIndex: 45, display: "flex", alignItems: "center", gap: 8, background: NAVY, color: "#fff", border: "none", borderRadius: 999, padding: "13px 20px", fontSize: 15, fontWeight: 700, boxShadow: "0 6px 18px rgba(45,53,97,0.35)", cursor: "pointer", fontFamily: "inherit" }}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          Lançar
-        </button>
-      )}
-
-      <nav
-        aria-label="Menu do celular"
-        style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 46, background: "#fff", borderTop: "1px solid #e5e7eb", height: 64, paddingBottom: "env(safe-area-inset-bottom)", display: "flex" }}
-      >
-        {itemNav("inicio", "Início",
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={traco(aba === "inicio")} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg>)}
-        {itemNav("lista", "Lançamentos",
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={traco(aba === "lista")} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>)}
-        {itemNav("relatorios", "Relatórios",
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={traco(aba === "relatorios")} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>)}
-        {itemNav("conta", "Conta",
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={traco(aba === "conta")} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>)}
-      </nav>
     </div>
   );
 }

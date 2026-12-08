@@ -1110,8 +1110,36 @@ html::-webkit-scrollbar-thumb:hover {
    direto do telefone). No computador nada muda.
    ══════════════════════════════════════════════════════════ */
 .lanc-cards { display: none; }
-/* Modo app do celular (lancamentos-app.tsx): escondido no computador. */
-.lanc-app { display: none; }
+
+/* Aba Lançamentos com cara de app (lancamentos-app.tsx), no computador e no
+   celular: Início · Lançamentos · Relatórios · Conta. A lista completa (busca,
+   filtros, tabela) só aparece em "Lançamentos"; o painel da semana vai para
+   "Relatórios". No computador a barra fica no alto; no celular, embaixo. */
+.lanc-aba > .lanc-meus { display: none; }
+.lanc-aba:not(.app-lista) > .lanc-toolbar,
+.lanc-aba:not(.app-lista) > .lanc-filtros,
+.lanc-aba:not(.app-lista) > .lanc-resumo,
+.lanc-aba:not(.app-lista) > .lanc-tabela,
+.lanc-aba:not(.app-lista) > .lanc-cards,
+.lanc-aba:not(.app-lista) > .lanc-paginacao { display: none !important; }
+.lanc-aba.app-lista .lanc-tb-novo { display: none !important; }
+.lanc-app-nav {
+  display: flex; align-items: center; gap: 4px; background: #fff;
+  border-radius: 12px; padding: 6px; margin-bottom: 14px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+}
+.lanc-app-nav-item {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 9px 14px; border: none; border-radius: 8px; background: none;
+  cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 500; color: #5b6170;
+}
+.lanc-app-nav-item[aria-current="page"] { background: #eef0f8; color: #2d3561; font-weight: 700; }
+.lanc-app-fab {
+  margin-left: auto; display: flex; align-items: center; gap: 8px;
+  background: #2d3561; color: #fff; border: none; border-radius: 999px;
+  padding: 10px 18px; font-family: inherit; font-size: 14px; font-weight: 700;
+  cursor: pointer; box-shadow: 0 6px 18px rgba(45,53,97,0.35);
+}
 @media (max-width: 767px) {
   .rocas-cabecalho { margin-bottom: 10px !important; }
   .rocas-cabecalho h1, .rocas-cabecalho h1 span { font-size: 20px !important; }
@@ -1151,16 +1179,20 @@ html::-webkit-scrollbar-thumb:hover {
   .lanc-m-cheia { grid-column: 1 / -1; }
   .lanc-m-rodape { position: sticky; bottom: 0; padding: 10px 14px !important; z-index: 2; }
 
-  /* Aba Lançamentos com cara de app: Início · Lançamentos · Relatórios · Conta.
-     A lista completa (busca, filtros, cartões) só aparece na aba Lançamentos;
-     o painel "Seus lançamentos" vai para Relatórios. */
-  .lanc-app { display: block; }
+  /* Modo app no celular: barra fixa embaixo, "+ Lançar" flutuando acima dela. */
   .lanc-aba { padding-bottom: 150px; }
-  .lanc-aba > .lanc-meus { display: none; }
-  .lanc-aba:not(.app-lista) > .lanc-toolbar,
-  .lanc-aba:not(.app-lista) > .lanc-filtros,
-  .lanc-aba:not(.app-lista) > .lanc-resumo,
-  .lanc-aba:not(.app-lista) > .lanc-cards,
-  .lanc-aba:not(.app-lista) > .lanc-paginacao { display: none !important; }
-  .lanc-aba.app-lista .lanc-tb-novo { display: none !important; }
+  .lanc-app-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 46;
+    height: 64px; margin: 0; padding: 0 0 env(safe-area-inset-bottom);
+    border-radius: 0; border-top: 1px solid #e5e7eb; box-shadow: none; gap: 0;
+  }
+  .lanc-app-nav-item {
+    flex: 1 1 0; flex-direction: column; gap: 3px; padding: 0;
+    height: 100%; border-radius: 0; font-size: 11px;
+  }
+  .lanc-app-nav-item[aria-current="page"] { background: none; }
+  .lanc-app-fab {
+    position: fixed; right: 16px; bottom: 84px; z-index: 45;
+    padding: 13px 20px; font-size: 15px;
+  }
 }
