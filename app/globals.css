@@ -1110,6 +1110,8 @@ html::-webkit-scrollbar-thumb:hover {
    direto do telefone). No computador nada muda.
    ══════════════════════════════════════════════════════════ */
 .lanc-cards { display: none; }
+/* Modo app do celular (lancamentos-app.tsx): escondido no computador. */
+.lanc-app { display: none; }
 @media (max-width: 767px) {
   .rocas-cabecalho { margin-bottom: 10px !important; }
   .rocas-cabecalho h1, .rocas-cabecalho h1 span { font-size: 20px !important; }
@@ -1148,4 +1150,17 @@ html::-webkit-scrollbar-thumb:hover {
   .lanc-m-linha1 > *, .lanc-m-linha2 > *, .lanc-m-prod > * { min-width: 0 !important; }
   .lanc-m-cheia { grid-column: 1 / -1; }
   .lanc-m-rodape { position: sticky; bottom: 0; padding: 10px 14px !important; z-index: 2; }
+
+  /* Aba Lançamentos com cara de app: Início · Lançamentos · Relatórios · Conta.
+     A lista completa (busca, filtros, cartões) só aparece na aba Lançamentos;
+     o painel "Seus lançamentos" vai para Relatórios. */
+  .lanc-app { display: block; }
+  .lanc-aba { padding-bottom: 150px; }
+  .lanc-aba > .lanc-meus { display: none; }
+  .lanc-aba:not(.app-lista) > .lanc-toolbar,
+  .lanc-aba:not(.app-lista) > .lanc-filtros,
+  .lanc-aba:not(.app-lista) > .lanc-resumo,
+  .lanc-aba:not(.app-lista) > .lanc-cards,
+  .lanc-aba:not(.app-lista) > .lanc-paginacao { display: none !important; }
+  .lanc-aba.app-lista .lanc-tb-novo { display: none !important; }
 }

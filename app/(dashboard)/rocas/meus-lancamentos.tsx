@@ -14,7 +14,7 @@ const NAVY = "#2d3561";
 const GREEN = "#16a34a";
 const GRAY = "#6b7280";
 
-type ColheitaMin = {
+export type ColheitaMin = {
   data: string;
   quantidadeTotal: number;
   descarte: number;
@@ -32,8 +32,43 @@ const fmtQ = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 2
 
 // Dia de calendário (AAAA-MM-DD) no relógio do aparelho — o mesmo dia que a
 // pessoa escolhe no campo Data do lançamento.
-function diaLocal(d: Date) {
+export function diaLocal(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Texto do relatório do dia (lançamentos de um usuário) para mandar pelo WhatsApp. */
+export function textoRelatorioDia(
+  colheitas: ColheitaMin[],
+  usuarioId: string,
+  usuarioNome: string | null | undefined,
+  dia: string,
+) {
+  const doDia = colheitas.filter((c) => c.responsavelId === usuarioId && c.data.slice(0, 10) === dia);
+  const dataBR = `${DIAS[new Date(`${dia}T12:00:00`).getDay()]} ${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
+  let caixas = 0;
+  let valor = 0;
+  const linhas = doDia.map((c, i) => {
+    const liquido = c.quantidadeTotal - c.descarte;
+    caixas += c.quantidadeTotal;
+    valor += liquido * c.preco;
+    const extra = [
+      c.descarte > 0 ? `descarte ${fmtQ(c.descarte)}` : "",
+      c.parceiroNome ? `Meeiro: ${c.parceiroNome}` : "",
+      c.nrDoc ? `Doc ${c.nrDoc}` : "",
+    ].filter(Boolean).join(" · ");
+    return `${i + 1}. ${c.produtorNome ?? "—"} — ${(c.produtoNome ?? "").toUpperCase()}\n` +
+      `   ${fmtQ(c.quantidadeTotal)} cx × ${fmtR(c.preco)} = ${fmtR(liquido * c.preco)}` +
+      (extra ? `\n   ${extra}` : "");
+  });
+  return [
+    "*Relatório de lançamentos*",
+    `Data: ${dataBR}`,
+    `Lançado por: ${usuarioNome || "—"}`,
+    "",
+    ...(linhas.length > 0 ? linhas : ["Nenhum lançamento neste dia."]),
+    "",
+    `*Total do dia:* ${doDia.length} lançamento${doDia.length === 1 ? "" : "s"} · ${fmtQ(caixas)} cx · ${fmtR(valor)}`,
+  ].join("\n");
 }
 
 const semInscricao = () => () => {};
@@ -78,29 +113,7 @@ export default function MeusLancamentos({ colheitas, usuarioId, usuarioNome }: {
   // Relatório do dia escolhido, em texto, para o WhatsApp.
   function enviarRelatorio() {
     if (!usuarioId || !diaSel) return;
-    const doDia = colheitas.filter((c) => c.responsavelId === usuarioId && c.data.slice(0, 10) === diaSel);
-    const dataBR = `${DIAS[new Date(`${diaSel}T12:00:00`).getDay()]} ${diaSel.slice(8, 10)}/${diaSel.slice(5, 7)}/${diaSel.slice(0, 4)}`;
-    const linhas = doDia.map((c, i) => {
-      const liquido = c.quantidadeTotal - c.descarte;
-      const extra = [
-        c.descarte > 0 ? `descarte ${fmtQ(c.descarte)}` : "",
-        c.parceiroNome ? `Meeiro: ${c.parceiroNome}` : "",
-        c.nrDoc ? `Doc ${c.nrDoc}` : "",
-      ].filter(Boolean).join(" · ");
-      return `${i + 1}. ${c.produtorNome ?? "—"} — ${(c.produtoNome ?? "").toUpperCase()}\n` +
-        `   ${fmtQ(c.quantidadeTotal)} cx × ${fmtR(c.preco)} = ${fmtR(liquido * c.preco)}` +
-        (extra ? `\n   ${extra}` : "");
-    });
-    const texto = [
-      "*Relatório de lançamentos*",
-      `Data: ${dataBR}`,
-      `Lançado por: ${usuarioNome || "—"}`,
-      "",
-      ...(linhas.length > 0 ? linhas : ["Nenhum lançamento neste dia."]),
-      "",
-      `*Total do dia:* ${sel.n} lançamento${sel.n === 1 ? "" : "s"} · ${fmtQ(sel.caixas)} cx · ${fmtR(sel.valor)}`,
-    ].join("\n");
-    window.open(linkWhatsApp(null, texto), "_blank");
+    window.open(linkWhatsApp(null, textoRelatorioDia(colheitas, usuarioId, usuarioNome, diaSel)), "_blank");
   }
   const ehHoje = diaSel === hoje;
   const rotuloDia = !diaSel || ehHoje ? "Hoje" : `${DIAS[new Date(`${diaSel}T12:00:00`).getDay()]} ${diaSel.slice(8, 10)}/${diaSel.slice(5, 7)}`;

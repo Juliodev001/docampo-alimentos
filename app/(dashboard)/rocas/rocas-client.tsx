@@ -33,6 +33,7 @@ import { hojeISO } from "@/lib/utils";
 import SelectBusca from "@/components/select-busca";
 import ResumoTab from "./resumo-tab";
 import MeusLancamentos from "./meus-lancamentos";
+import LancamentosApp, { type AbaApp } from "./lancamentos-app";
 import RelatorioLancamentos from "./relatorio-lancamentos";
 import { faWhatsapp } from "@fortawesome/free-brands-svg-icons";
 import FilaOffline from "./fila-offline-aviso";
@@ -784,6 +785,8 @@ export default function RocasClient({
     ? TABS.filter((t) => abasPermitidas.includes(t.id))
     : TABS;
   const [showRelLanc, setShowRelLanc] = useState(false);
+  // Aba do modo celular (Início · Lançamentos · Relatórios · Conta).
+  const [abaApp, setAbaApp] = useState<AbaApp>("inicio");
   const [activeTab, setActiveTabRaw] = useState(
     tabsVisiveis[0]?.id ?? "dashboard",
   );
@@ -4808,8 +4811,18 @@ export default function RocasClient({
       )}
 
       {activeTab === "lancamentos" && (
-        <div>
+        <div className={`lanc-aba app-${abaApp}`}>
           <FilaOffline />
+          <LancamentosApp
+            colheitas={colheitas}
+            usuarioId={usuarioId}
+            usuarioNome={usuarioNome}
+            aba={abaApp}
+            setAba={setAbaApp}
+            onLancar={() => openCreateLanc()}
+            onRelatorioPessoa={() => setShowRelLanc(true)}
+            onNotas={() => setActiveTab("notas")}
+          />
           {showRelLanc && (
             <RelatorioLancamentos
               colheitas={colheitas}
@@ -4818,7 +4831,9 @@ export default function RocasClient({
               onClose={() => setShowRelLanc(false)}
             />
           )}
-          <MeusLancamentos colheitas={colheitas} usuarioId={usuarioId} usuarioNome={usuarioNome} />
+          <div className="lanc-meus">
+            <MeusLancamentos colheitas={colheitas} usuarioId={usuarioId} usuarioNome={usuarioNome} />
+          </div>
           <div
             className="lanc-toolbar"
             style={{
@@ -5010,6 +5025,7 @@ export default function RocasClient({
 
           {showLancFiltros && (
             <div
+              className="lanc-filtros"
               style={{
                 background: "#fff",
                 borderRadius: 12,
@@ -5462,7 +5478,7 @@ export default function RocasClient({
             const delta = 2
             for (let i = Math.max(1, safePage - delta); i <= Math.min(totalPages, safePage + delta); i++) pages.push(i)
             return (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '16px 0', flexWrap: 'wrap' }}>
+              <div className="lanc-paginacao" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '16px 0', flexWrap: 'wrap' }}>
                 <button
                   onClick={() => setLancPage(p => Math.max(1, p - 1))}
                   disabled={safePage === 1}
