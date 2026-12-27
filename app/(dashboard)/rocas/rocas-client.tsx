@@ -38,6 +38,7 @@ import RelatorioLancamentos from "./relatorio-lancamentos";
 import { faWhatsapp } from "@fortawesome/free-brands-svg-icons";
 import FilaOffline from "./fila-offline-aviso";
 import { guardarNaFila, ehFalhaDeRede } from "./fila-offline";
+import { normalizarNota, mensagemNotaRepetida } from "@/lib/nota-lancamento";
 import { EMPRESA_NOME } from "@/lib/empresa";
 
 const GREEN = "#5ab952";
@@ -2060,10 +2061,26 @@ export default function RocasClient({
     setLancError("");
     setShowLancModal(true);
   }
+  // Nota já lançada, entre os lançamentos carregados na tela. O servidor
+  // confere de novo no banco inteiro; esta conferência é para avisar na hora.
+  function notaJaLancadaNaTela(nr: string | null | undefined): Colheita | undefined {
+    const chave = normalizarNota(nr);
+    if (!chave) return undefined;
+    return colheitas.find((c) => normalizarNota(c.nrDoc) === chave);
+  }
+  function mensagemNotaDaTela(c: Colheita, nr: string) {
+    return mensagemNotaRepetida({ nrDoc: c.nrDoc ?? nr, data: c.data, produtor: c.produtorNome });
+  }
   function addLancItem() {
     if (!lancForm.produtoId || !lancForm.quantidade) return;
     const prod = produtosState.find((p) => p.id === lancForm.produtoId);
     if (!prod) return;
+    const repetida = notaJaLancadaNaTela(lancForm.nrDoc);
+    if (repetida) {
+      setLancError(mensagemNotaDaTela(repetida, lancForm.nrDoc));
+      return;
+    }
+    setLancError("");
     setLancItems((prev) => [
       ...prev,
       {
@@ -2103,6 +2120,14 @@ export default function RocasClient({
     if (lancItems.length === 0) {
       setLancError("Adicione ao menos um produto");
       return;
+    }
+    // Trava: nota já lançada não entra de novo.
+    for (const item of lancItems) {
+      const repetida = notaJaLancadaNaTela(item.nrDoc);
+      if (repetida) {
+        setLancError(mensagemNotaDaTela(repetida, item.nrDoc));
+        return;
+      }
     }
     // Lançamento sem meeiro, num produtor que tem meeiros, fica 100% do
     // produtor e não entra em fechamento de meeiro nenhum. Foi o que tirou as
@@ -2252,21 +2277,23 @@ export default function RocasClient({
         return;
       }
 
+      // O lançamento vai inteiro numa chamada só: o servidor confere a nota
+      // repetida antes de gravar e grava tudo ou nada.
       const novos: Colheita[] = [];
-      let enviadas = 0;
       try {
-        for (; enviadas < envios.length; enviadas++) {
-          const { meeiro, item, corpo } = envios[enviadas];
-          const res = await fetch("/api/colheita", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(corpo),
-          });
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error(err?.error ?? `HTTP ${res.status}`);
-          }
-          const c = await res.json();
+        const res = await fetch("/api/colheita/lote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ colheitas: envios.map((e) => e.corpo) }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err?.error ?? `HTTP ${res.status}`);
+        }
+        const criadas: Colheita[] = await res.json();
+        for (let i = 0; i < envios.length; i++) {
+          const { meeiro, item } = envios[i];
+          const c = criadas[i];
           const roca = rocas.find((r) => r.id === lancForm.rocaId);
           novos.push({
             id: c.id,
@@ -2295,8 +2322,7 @@ export default function RocasClient({
         }
       } catch (e) {
         if (ehFalhaDeRede(e)) {
-          if (novos.length > 0) setColheitas((prev) => [...novos, ...prev]);
-          guardarSemSinal(enviadas);
+          guardarSemSinal(0);
           return;
         }
         throw e;
@@ -5278,10 +5304,17 @@ export default function RocasClient({
                     const valorMeeiro =
                       arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * c.preco;
                     const valorTotal = (c.quantidadeTotal - c.descarte) * c.preco;
+                    // Lançamento zerado (sem valor) fica em vermelho.
+                    const zerado = valorTotal === 0;
                     return (
                       <tr
                         key={c.id}
-                        style={{ borderBottom: "1px solid #f3f4f6" }}
+                        title={zerado ? "Lançamento zerado: sem valor" : undefined}
+                        style={{
+                          borderBottom: "1px solid #f3f4f6",
+                          background: zerado ? "#fef2f2" : undefined,
+                          boxShadow: zerado ? "inset 3px 0 0 #dc2626" : undefined,
+                        }}
                       >
                         <td style={{ padding: "14px 16px" }}>
                           <input type="checkbox" />
@@ -5331,7 +5364,11 @@ export default function RocasClient({
                             color: "#374151",
                           }}
                         >
-                          {fmtCurrency(c.preco)}
+                          {zerado ? (
+                            <span style={{ color: "#b91c1c", fontWeight: 700 }}>{fmtCurrency(c.preco)}</span>
+                          ) : (
+                            fmtCurrency(c.preco)
+                          )}
                         </td>
                         <td
                           style={{
@@ -5366,8 +5403,8 @@ export default function RocasClient({
                           style={{
                             padding: "14px 16px",
                             fontSize: 13,
-                            color: GREEN,
-                            fontWeight: 600,
+                            color: zerado ? "#b91c1c" : GREEN,
+                            fontWeight: zerado ? 800 : 600,
                           }}
                         >
                           {fmtCurrency(valorTotal)}
@@ -5428,10 +5465,18 @@ export default function RocasClient({
                   const liquido = c.quantidadeTotal - c.descarte;
                   const valorMeeiro = arredondarCaixas(liquido * (c.percParceiro / 100)) * c.preco;
                   const valorTotal = liquido * c.preco;
+                  const zerado = valorTotal === 0;
                   return (
                     <div
                       key={c.id}
-                      style={{ background: "#fff", borderRadius: 12, padding: "10px 12px", boxShadow: "0 1px 4px rgba(0,0,0,0.07)", marginBottom: 8 }}
+                      style={{
+                        background: zerado ? "#fef2f2" : "#fff",
+                        border: zerado ? "1px solid #fecaca" : "1px solid transparent",
+                        borderRadius: 12,
+                        padding: "10px 12px",
+                        boxShadow: "0 1px 4px rgba(0,0,0,0.07)",
+                        marginBottom: 8,
+                      }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <span style={{ fontSize: 12, color: "#6b7280", flexShrink: 0 }}>{fmtDate(c.data)}</span>
@@ -5457,7 +5502,7 @@ export default function RocasClient({
                         <span style={{ fontSize: 13, color: "#374151", minWidth: 0 }}>
                           <span style={{ textTransform: "uppercase" }}>{c.produtoNome}</span> · {fmtNum(c.quantidadeTotal, 0)} × {fmtCurrency(c.preco)}
                         </span>
-                        <strong style={{ fontSize: 14, color: GREEN, flexShrink: 0 }}>{fmtCurrency(valorTotal)}</strong>
+                        <strong style={{ fontSize: 14, color: zerado ? "#b91c1c" : GREEN, flexShrink: 0 }}>{fmtCurrency(valorTotal)}</strong>
                       </div>
                       {c.parceiroNome && (
                         <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>
@@ -5950,7 +5995,15 @@ export default function RocasClient({
                       nrDoc: lancEditForm.nrDoc || null,
                     }),
                   });
-                  if (!res.ok) throw new Error();
+                  if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    // Nota repetida: mostra o motivo e deixa o modal aberto.
+                    if (res.status === 409 && err?.error) {
+                      toast.error("Nota já lançada", err.error);
+                      return;
+                    }
+                    throw new Error();
+                  }
                   const produtor = produtoresState.find(p => p.id === lancEditForm.produtorId);
                   const parceiro = parceirosState.find(p => p.id === lancEditForm.parceiroId);
                   const roca = rocas.find(r => r.id === lancEditForm.rocaId);
@@ -14791,7 +14844,12 @@ export default function RocasClient({
                         value={lancForm.nrDoc}
                         onChange={(e) => setLancForm((f) => ({ ...f, nrDoc: e.target.value }))}
                         placeholder="0000"
-                        style={inputStyle}
+                        aria-invalid={!!notaJaLancadaNaTela(lancForm.nrDoc)}
+                        style={
+                          notaJaLancadaNaTela(lancForm.nrDoc)
+                            ? { ...inputStyle, borderColor: "#dc2626", background: "#fef2f2" }
+                            : inputStyle
+                        }
                       />
                     </div>
                     <button
@@ -14815,6 +14873,15 @@ export default function RocasClient({
                       Adicionar
                     </button>
                   </div>
+
+                  {(() => {
+                    const repetida = notaJaLancadaNaTela(lancForm.nrDoc);
+                    return repetida ? (
+                      <p role="alert" style={{ margin: "6px 0 0", fontSize: 12, fontWeight: 600, color: "#b91c1c" }}>
+                        {mensagemNotaDaTela(repetida, lancForm.nrDoc)}
+                      </p>
+                    ) : null;
+                  })()}
 
                   {lancItems.length > 0 ? (
                     // Lista dos produtos já adicionados. Com muitos itens só esta

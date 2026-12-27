@@ -172,9 +172,12 @@ export default function LancamentosApp({
                 Nenhum lançamento seu hoje. Toque em <strong style={{ color: NAVY }}>+ Lançar</strong> para começar.
               </div>
             )}
-            {deHoje.map((c) => (
-              <div key={c.id} style={{ background: "#fff", borderRadius: 12, padding: "10px 12px", display: "flex", gap: 10, alignItems: "center" }}>
-                <div style={{ width: 40, height: 40, borderRadius: 10, background: "#eef7ee", color: GREEN, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", flexShrink: 0, lineHeight: 1.1 }}>
+            {deHoje.map((c) => {
+              // Lançamento zerado (sem valor) fica em vermelho para chamar atenção.
+              const zerado = (c.quantidadeTotal - c.descarte) * c.preco === 0;
+              return (
+              <div key={c.id} style={{ background: zerado ? "#fef2f2" : "#fff", border: zerado ? "1px solid #fecaca" : "1px solid transparent", borderRadius: 12, padding: "10px 12px", display: "flex", gap: 10, alignItems: "center" }}>
+                <div style={{ width: 40, height: 40, borderRadius: 10, background: zerado ? "#fee2e2" : "#eef7ee", color: zerado ? "#b91c1c" : GREEN, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", flexShrink: 0, lineHeight: 1.1 }}>
                   <span style={{ fontSize: 14, fontWeight: 800 }}>{fmtQ(c.quantidadeTotal)}</span>
                   <span style={{ fontSize: 10 }}>cx</span>
                 </div>
@@ -186,9 +189,10 @@ export default function LancamentosApp({
                     {c.createdAt ? ` · ${hora(c.createdAt)}` : ""}
                   </div>
                 </div>
-                <span style={{ fontSize: 14, fontWeight: 700, color: GREEN, flexShrink: 0 }}>{fmtR((c.quantidadeTotal - c.descarte) * c.preco)}</span>
+                <span style={{ fontSize: 14, fontWeight: 700, color: zerado ? "#b91c1c" : GREEN, flexShrink: 0 }}>{fmtR((c.quantidadeTotal - c.descarte) * c.preco)}</span>
               </div>
-            ))}
+              );
+            })}
           </div>
         </>
       )}

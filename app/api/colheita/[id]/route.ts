@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { getSession } from '@/lib/session'
 import { s } from '@/lib/serialize'
 import { sincronizarEstoqueDaColheita, removerEstoqueDaColheita } from '@/lib/estoque-colheita'
+import { buscarNotasLancadas } from '@/lib/nota-lancamento-db'
+import { normalizarNota, mensagemNotaRepetida } from '@/lib/nota-lancamento'
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession()
@@ -34,6 +36,28 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   const { id } = await params
   const body = await req.json()
   try {
+    // Trava da nota repetida, só quando a nota muda. As outras colheitas da
+    // mesma nota (mesmo produtor e mesmo dia: outros produtos ou meeiros da
+    // nota) não contam como repetição.
+    if (body.nrDoc !== undefined) {
+      const atual = await prisma.colheitaDiaria.findUnique({
+        where: { id },
+        select: { nrDoc: true, produtorId: true, data: true },
+      })
+      if (!atual) return NextResponse.json({ error: 'Lançamento não encontrado' }, { status: 404 })
+      if (normalizarNota(body.nrDoc) !== normalizarNota(atual.nrDoc)) {
+        const produtorId = body.produtorId !== undefined ? body.produtorId : atual.produtorId
+        const dia = (body.data ? new Date(body.data) : atual.data).toISOString().slice(0, 10)
+        const [repetida] = await buscarNotasLancadas(
+          [body.nrDoc],
+          (l) => l.id === id || (l.produtorId === produtorId && l.data === dia),
+        )
+        if (repetida) {
+          return NextResponse.json({ error: mensagemNotaRepetida(repetida), codigo: 'NOTA_REPETIDA' }, { status: 409 })
+        }
+      }
+    }
+
     const updated = await prisma.colheitaDiaria.update({
       where: { id },
       data: {

@@ -4,7 +4,9 @@ import { prisma } from '@/lib/prisma'
 import { getSession } from '@/lib/session'
 import { memCache } from '@/lib/mem-cache'
 import { s } from '@/lib/serialize'
-import { sincronizarEstoqueDaColheita } from '@/lib/estoque-colheita'
+import { criarColheita, colheitaValida, type CorpoColheita } from '@/lib/colheita-criar'
+import { buscarNotasLancadas } from '@/lib/nota-lancamento-db'
+import { mensagemNotaRepetida } from '@/lib/nota-lancamento'
 
 export async function GET(req: NextRequest) {
   const session = await getSession()
@@ -42,61 +44,20 @@ export async function POST(req: NextRequest) {
   const session = await getSession()
   if (!session?.userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const { data, produtoId, produtorId, rocaId, parceiroId, quantidadeTotal, observacao, preco, qualidade, descarte, bandeja, nrDoc, percDono: percDonoIn, percParceiro: percParceiroIn } = await req.json()
-  if (!produtoId || !quantidadeTotal) {
+  const corpo: CorpoColheita = await req.json()
+  if (!colheitaValida(corpo)) {
     return NextResponse.json({ error: 'Produto e quantidade obrigatórios' }, { status: 400 })
   }
 
-  // Calcula percentuais — usa os fornecidos no body ou calcula pelo produtor
-  let percParceiro = percParceiroIn ?? 0
-  let percDono = percDonoIn ?? (100 - percParceiro)
-  if (percDonoIn == null && percParceiroIn == null && produtorId) {
-    const produtor = await prisma.produtor.findUnique({
-      where: { id: produtorId },
-      include: { parceiros: true },
-    })
-    if (produtor) {
-      percParceiro = produtor.parceiros.reduce((s, p) => s + p.percentual, 0)
-      percDono = 100 - percParceiro
-    }
-  }
-
   try {
-    const colheita = await prisma.colheitaDiaria.create({
-      data: {
-        data: new Date(data),
-        rocaId: rocaId || null,
-        produtoId,
-        produtorId: produtorId || null,
-        parceiroId: parceiroId || null,
-        percDono,
-        percParceiro,
-        quantidadeTotal,
-        quantidadeDono: quantidadeTotal * (percDono / 100),
-        quantidadeParceiro: quantidadeTotal * (percParceiro / 100),
-        preco: preco ?? 0,
-        qualidade: qualidade || null,
-        descarte: descarte ?? 0,
-        bandeja: bandeja ?? 0,
-        nrDoc: nrDoc || null,
-        responsavelId: session.userId,
-        observacao: observacao || null,
-      },
-      include: {
-        produto: true,
-        produtor: { include: { parceiros: true } },
-        responsavel: { select: { id: true, name: true, role: true } },
-      },
-    })
-    // A caixa colhida entra no estoque na hora: é ela que o PDV vende.
-    await sincronizarEstoqueDaColheita({
-      id:              colheita.id,
-      produtoId:       colheita.produtoId,
-      quantidadeTotal: colheita.quantidadeTotal,
-      descarte:        colheita.descarte,
-      preco:           Number(colheita.preco),
-      data:            colheita.data,
-    })
+    // Trava: a mesma nota não pode ser lançada duas vezes (lib/nota-lancamento).
+    // Um lançamento com vários produtos/meeiros vai por /api/colheita/lote.
+    const [repetida] = await buscarNotasLancadas([corpo.nrDoc])
+    if (repetida) {
+      return NextResponse.json({ error: mensagemNotaRepetida(repetida), codigo: 'NOTA_REPETIDA' }, { status: 409 })
+    }
+
+    const colheita = await criarColheita(corpo, session.userId)
 
     revalidateTag('lavoura', 'max')
     memCache.invalidate('colheita')

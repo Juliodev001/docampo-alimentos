@@ -2,9 +2,9 @@
 //
 // Na roça o sinal cai: em vez de perder o lançamento, o app guarda os dados no
 // próprio aparelho (localStorage) e envia sozinho quando a internet volta (ou
-// quando a pessoa toca em "Enviar agora"). Cada lançamento guarda quantas
-// colheitas já foram aceitas pelo servidor, então um envio interrompido no
-// meio continua de onde parou, sem duplicar.
+// quando a pessoa toca em "Enviar agora"). Cada lançamento vai inteiro numa
+// chamada (/api/colheita/lote); se a nota já tiver sido lançada, o servidor
+// recusa e o lançamento fica na fila com o aviso, sem duplicar.
 
 export type LancamentoPendente = {
   id: string;
@@ -95,17 +95,19 @@ export async function enviarFila(): Promise<{ enviados: number; restantes: numbe
     for (const item of ler()) {
       let atual = { ...item, erro: undefined as string | undefined };
       try {
-        while (atual.enviadas < atual.colheitas.length) {
-          const res = await fetch("/api/colheita", {
+        // O que falta do lançamento vai numa chamada só: o servidor confere a
+        // nota repetida antes e grava tudo ou nada.
+        if (atual.enviadas < atual.colheitas.length) {
+          const res = await fetch("/api/colheita/lote", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(atual.colheitas[atual.enviadas]),
+            body: JSON.stringify({ colheitas: atual.colheitas.slice(atual.enviadas) }),
           });
           if (!res.ok) {
             const err = await res.json().catch(() => ({}));
             throw Object.assign(new Error(err?.error ?? `Erro ${res.status}`), { recusado: true });
           }
-          atual = { ...atual, enviadas: atual.enviadas + 1 };
+          atual = { ...atual, enviadas: atual.colheitas.length };
           gravar(ler().map((x) => (x.id === atual.id ? atual : x)));
         }
         if (atual.custo) {
