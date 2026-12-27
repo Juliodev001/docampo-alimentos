@@ -4,7 +4,8 @@ import { motion, AnimatePresence } from 'motion/react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faSearch, faPrint, faPlus, faFileLines, faChevronDown, faChevronUp, faCheck, faXmark, faFilter, faDownload } from '@fortawesome/free-solid-svg-icons'
 import PageSkeleton from '@/components/page-skeleton'
-import { calcularFechamento } from '@/lib/fechamento-calc'
+import { calcularFechamento, custoColheita } from '@/lib/fechamento-calc'
+import { PrecoComAcerto } from '@/components/precos-fechamento'
 import { EMPRESA_NOME } from '@/lib/empresa'
 
 const GREEN  = '#5ab952'
@@ -35,7 +36,7 @@ type ColheitaItem = {
   createdAt: string
 }
 type FechamentoDetalhe = Fechamento & {
-  colheitas: { id: string; data: string; nrDoc: string | null; produto: { nome: string }; quantidadeTotal: number; descarte: number; preco: number; qualidade: string | null; parceiroId: string | null; percParceiro: number }[]
+  colheitas: { id: string; data: string; nrDoc: string | null; produto: { nome: string }; quantidadeTotal: number; descarte: number; preco: number; precoProdutor?: number | null; precoMeeiro?: number | null; qualidade: string | null; parceiroId: string | null; percParceiro: number }[]
   vales?: { valor: number }[]
 }
 
@@ -224,16 +225,16 @@ function gerarPDFLancamentos(produtor: Produtor, lancamentos: ColheitaItem[], fi
 function RelatorioInline({ fechamento, produtor }: { fechamento: FechamentoDetalhe; produtor: Produtor }) {
   const valesVinculados = (fechamento.vales ?? []).reduce((s, v) => s + Number(v.valor), 0)
   const calculo = calcularFechamento(
-    fechamento.colheitas.map(c => ({ quantidadeTotal: c.quantidadeTotal, descarte: c.descarte, preco: c.preco, parceiroId: c.parceiroId, percParceiro: c.percParceiro })),
+    fechamento.colheitas,
     { combustivel: fechamento.combustivel, bandejaEmbalagem: fechamento.bandejaEmbalagem, valesDinheiro: fechamento.valesDinheiro, creditos: fechamento.creditos, debitosAnteriores: fechamento.debitosAnteriores },
     valesVinculados,
   )
   const bruto = calculo.totalBruto
   const partes = [
-    { nome: produtor.nome, cor: NAVY, tipo: 'Produtor', bruto: calculo.produtor.bruto, vales: calculo.produtor.abatimentoVales, liquido: calculo.produtor.liquido },
+    { nome: produtor.nome, cor: NAVY, tipo: 'Produtor', bruto: calculo.produtor.bruto, fator: calculo.produtor.fracaoDeducao, vales: calculo.produtor.abatimentoVales, liquido: calculo.produtor.liquido },
     ...produtor.parceiros.map(p => {
       const m = calculo.meeiros.find(x => x.parceiroId === p.id)
-      return { nome: p.nome, cor: PURPLE, tipo: 'Meeiro', bruto: m?.bruto ?? 0, vales: 0, liquido: m?.liquido ?? 0 }
+      return { nome: p.nome, cor: PURPLE, tipo: 'Meeiro', bruto: m?.bruto ?? 0, fator: m?.fracaoDeducao ?? 0, vales: 0, liquido: m?.liquido ?? 0 }
     }),
   ]
   const th: React.CSSProperties = { padding: '8px 12px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: 0.4, color: '#6b7280', backgroundColor: '#f9fafb', textAlign: 'left' as const }
@@ -258,8 +259,8 @@ function RelatorioInline({ fechamento, produtor }: { fechamento: FechamentoDetal
                     <td style={td}>{c.quantidadeTotal.toFixed(1)}</td>
                     <td style={{ ...td, color: PINK }}>{c.descarte > 0 ? c.descarte.toFixed(1) : '—'}</td>
                     <td style={{ ...td, fontWeight: 600 }}>{liq.toFixed(1)}</td>
-                    <td style={td}>{fmtBRL(c.preco)}</td>
-                    <td style={{ ...td, fontWeight: 700, color: GREEN, textAlign: 'right' }}>{fmtBRL(liq * c.preco)}</td>
+                    <td style={td}><PrecoComAcerto c={c} /></td>
+                    <td style={{ ...td, fontWeight: 700, color: GREEN, textAlign: 'right' }}>{fmtBRL(custoColheita(c))}</td>
                   </tr>
                 )
               })}
@@ -271,7 +272,7 @@ function RelatorioInline({ fechamento, produtor }: { fechamento: FechamentoDetal
       <p style={{ fontSize: 12, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.6, margin: '0 0 10px' }}>Resumo por participante</p>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         {partes.map(parte => {
-          const fator = bruto > 0 ? parte.bruto / bruto : 0
+          const fator = parte.fator
           const pctReal = Math.round(fator * 100)
           return (
             <div key={parte.nome} style={{ flex: 1, minWidth: 220, border: `1.5px solid ${parte.cor}20`, borderRadius: 10, overflow: 'hidden' }}>

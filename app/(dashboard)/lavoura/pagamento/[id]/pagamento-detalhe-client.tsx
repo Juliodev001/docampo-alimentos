@@ -7,7 +7,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronLeft, faPrint, faCircleCheck, faTrash, faComment } from '@fortawesome/free-solid-svg-icons'
 import PageSkeleton from '@/components/page-skeleton'
 import { useToast } from '@/components/toast'
-import { calcularFechamento } from '@/lib/fechamento-calc'
+import { calcularFechamento, custoColheita } from '@/lib/fechamento-calc'
+import { PrecoComAcerto } from '@/components/precos-fechamento'
 
 const GREEN = '#5ab952'
 const NAVY = '#2d3561'
@@ -21,6 +22,7 @@ type Produtor = { id: string; nome: string; cpf: string | null; telefone: string
 type Colheita = {
   id: string; data: string; produto: Produto
   quantidadeTotal: number; preco: number; qualidade: string | null
+  precoProdutor?: number | null; precoMeeiro?: number | null
   descarte: number; nrDoc: string | null
   parceiroId: string | null; percParceiro: number
 }
@@ -311,7 +313,7 @@ export default function PagamentoDetalheClient() {
               <tbody>
                 {colheitas.map((c, i) => {
                   const liquido = c.quantidadeTotal - c.descarte
-                  const sub = liquido * c.preco
+                  const sub = custoColheita(c)
                   return (
                     <motion.tr key={c.id}
                       initial={{ opacity: 0 }} animate={{ opacity: 1 }}
@@ -327,7 +329,7 @@ export default function PagamentoDetalheClient() {
                       <td style={{ padding: '12px 16px', fontSize: 13, color: '#6b7280' }}>{c.quantidadeTotal.toFixed(1)}</td>
                       <td style={{ padding: '12px 16px', fontSize: 13, color: PINK }}>{c.descarte > 0 ? c.descarte.toFixed(1) : '—'}</td>
                       <td style={{ padding: '12px 16px', fontSize: 13, fontWeight: 600, color: NAVY }}>{liquido.toFixed(1)}</td>
-                      <td style={{ padding: '12px 16px', fontSize: 13, color: '#6b7280' }}>{fmtBRL(c.preco)}</td>
+                      <td style={{ padding: '12px 16px', fontSize: 13, color: '#6b7280' }}><PrecoComAcerto c={c} /></td>
                       <td style={{ padding: '12px 16px', fontSize: 14, fontWeight: 700, color: GREEN, textAlign: 'right' }}>{fmtBRL(sub)}</td>
                     </motion.tr>
                   )

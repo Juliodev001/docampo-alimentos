@@ -122,7 +122,7 @@ export async function GET(req: NextRequest) {
   const colheitasLavoura = produtorIds.length > 0
     ? await prisma.colheitaDiaria.findMany({
         where: { produtorId: { in: produtorIds } },
-        select: { produtorId: true, data: true, quantidadeTotal: true, descarte: true, preco: true, parceiroId: true, percParceiro: true },
+        select: { produtorId: true, data: true, quantidadeTotal: true, descarte: true, preco: true, precoProdutor: true, precoMeeiro: true, parceiroId: true, percParceiro: true },
       })
     : []
 
@@ -134,7 +134,7 @@ export async function GET(req: NextRequest) {
     )
     const valesVinculados = f.vales.reduce((s, v) => s + Number(v.valor), 0)
     const calculo = calcularFechamento(
-      cx.map(c => ({ ...c, preco: Number(c.preco) })),
+      cx,
       {
         combustivel: Number(f.combustivel),
         bandejaEmbalagem: Number(f.bandejaEmbalagem),

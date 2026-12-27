@@ -136,6 +136,9 @@ export default async function RocasPage() {
         parceiroCodigo:  c.parceiro?.codigo ?? null,
         quantidadeTotal: c.quantidadeTotal,
         preco:           Number(c.preco),
+        // Preço acertado no fechamento: só para quem vê a parte financeira.
+        precoProdutor:   verFinanceiro && c.precoProdutor != null ? Number(c.precoProdutor) : null,
+        precoMeeiro:     verFinanceiro && c.precoMeeiro != null ? Number(c.precoMeeiro) : null,
         percParceiro:    c.percParceiro,
         qualidade:       c.qualidade,
         nrDoc:           c.nrDoc,

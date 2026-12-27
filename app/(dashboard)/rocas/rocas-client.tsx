@@ -28,7 +28,9 @@ import {
   faEllipsisH,
 } from "@fortawesome/free-solid-svg-icons";
 import { useToast } from "@/components/toast";
-import { arredondarCaixas, calcularFechamento } from "@/lib/fechamento-calc";
+import { arredondarCaixas, calcularFechamento, dividirColheita, precoDoMeeiro, precoDoProdutor } from "@/lib/fechamento-calc";
+import { comPrecosEditados, precosParaEnviar, temPrecoInvalido, type PrecosEditados } from "@/lib/precos-fechamento";
+import PrecosFechamento from "@/components/precos-fechamento";
 import { hojeISO } from "@/lib/utils";
 import SelectBusca from "@/components/select-busca";
 import ResumoTab from "./resumo-tab";
@@ -116,6 +118,9 @@ type Colheita = {
   parceiroCodigo: string | null;
   quantidadeTotal: number;
   preco: number;
+  /** Preço da caixa acertado no fechamento (null = vale o do lançamento). */
+  precoProdutor?: number | null;
+  precoMeeiro?: number | null;
   percParceiro: number;
   qualidade: string | null;
   nrDoc: string | null;
@@ -276,20 +281,10 @@ function buildRelatorioProdutor(
   abatimEmprestimo: number,
   periodoStr: string,
 ): RelatorioPreviewData {
-  const totalBruto = colheitasPeriodo.reduce(
-    (s, c) => s + (c.quantidadeTotal - c.descarte) * c.preco,
-    0,
-  );
-  const totalQtd = colheitasPeriodo.reduce(
-    (s, c) => s + (c.quantidadeTotal - c.descarte),
-    0,
-  );
-  const totalMeeirosBruto = colheitasPeriodo.reduce((s, c) => {
-    if (!c.parceiroId) return s;
-    return s + arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * c.preco;
-  }, 0);
-  const donoBruto = totalBruto - totalMeeirosBruto;
-  const fatorProdutor = totalBruto > 0 ? donoBruto / totalBruto : 0;
+  const calc = calcularFechamento(colheitasPeriodo, deducoes, abatimEmprestimo);
+  const totalQtd = calc.totalCaixas;
+  const donoBruto = calc.produtor.bruto;
+  const fatorProdutor = calc.produtor.fracaoDeducao;
   const descEmb = deducoes.bandejaEmbalagem * fatorProdutor;
   // `valesDinheiro` são os vales lançados como custo do período — entram no
   // rateio. Os vales vinculados ao fechamento vêm em `abatimEmprestimo`, que é
@@ -300,31 +295,15 @@ function buildRelatorioProdutor(
       deducoes.creditos +
       deducoes.debitosAnteriores) *
     fatorProdutor;
-  const valorRecebido = donoBruto - descEmb - outrasDeducoes - abatimEmprestimo;
+  const valorRecebido = calc.produtor.liquido;
 
-  const totalDed =
-    deducoes.combustivel +
-    deducoes.bandejaEmbalagem +
-    deducoes.valesDinheiro +
-    deducoes.creditos +
-    deducoes.debitosAnteriores;
   const meeiros = prod.parceiros.map((p) => {
-    const bruto = colheitasPeriodo.reduce((s, c) => {
-      if (c.parceiroId !== p.id) return s;
-      return s + arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * c.preco;
-    }, 0);
-    const brutoProdutor = colheitasPeriodo.reduce((s, c) => {
-      if (c.parceiroId !== p.id) return s;
-      const qtdMeeiro = arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100));
-      return s + ((c.quantidadeTotal - c.descarte) - qtdMeeiro) * c.preco;
-    }, 0);
-    const fator = totalBruto > 0 ? bruto / totalBruto : 0;
-    const fatorP = totalBruto > 0 ? brutoProdutor / totalBruto : 0;
+    const parte = calc.meeiros.find((m) => m.parceiroId === p.id);
     return {
       nome: p.nome,
       percentual: p.percentual,
-      valorMeeiro: bruto - totalDed * fator,
-      valorProdutor: brutoProdutor - totalDed * fatorP,
+      valorMeeiro: parte?.liquido ?? 0,
+      valorProdutor: parte?.produtorLiquido ?? 0,
     };
   });
 
@@ -682,9 +661,35 @@ type ColheitaEditRow = {
   produtoId: string;
   produtoNome: string;
   quantidadeTotal: number;
+  descarte: number;
   preco: number;
+  precoProdutor: number | null;
+  precoMeeiro: number | null;
+  parceiroId: string | null;
   percParceiro: number;
 };
+type ColheitaEditApi = Omit<ColheitaEditRow, "produtoNome"> & { produto?: { nome: string } | null };
+const paraEditar = (c: ColheitaEditApi): ColheitaEditRow => ({
+  id: c.id,
+  data: c.data.slice(0, 10),
+  produtoId: c.produtoId,
+  produtoNome: c.produto?.nome ?? "",
+  quantidadeTotal: c.quantidadeTotal,
+  descarte: c.descarte ?? 0,
+  preco: Number(c.preco),
+  precoProdutor: c.precoProdutor == null ? null : Number(c.precoProdutor),
+  precoMeeiro: c.precoMeeiro == null ? null : Number(c.precoMeeiro),
+  parceiroId: c.parceiroId,
+  percParceiro: c.percParceiro,
+});
+/** Bruto do meeiro: caixas dele × o preço que vale para ele. */
+const brutoDoMeeiro = (
+  cs: { quantidadeTotal: number; descarte: number; percParceiro: number; preco: number; precoMeeiro?: number | null }[],
+) =>
+  cs.reduce(
+    (s, c) => s + arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * precoDoMeeiro(c),
+    0,
+  );
 
 type LancamentoCustoRecord = {
   id: string;
@@ -1034,25 +1039,14 @@ export default function RocasClient({
       valesDeduzidos: String(f.valesDeduzidos),
     });
     setEditFechMeeiroColheitas([]);
+    setEditFechMeeiroPrecos({});
     setEditFechMeeiroValesAbertos(0);
     setEditFechMeeiroTarget(f);
     try {
       const res = await fetch(`/api/fechamento-meeiro/${f.id}`);
       if (res.ok) {
         const data = await res.json();
-        setEditFechMeeiroColheitas(
-          (data.colheitas ?? []).map(
-            (c: { id: string; data: string; produtoId: string; produto: { nome: string }; quantidadeTotal: number; preco: number; percParceiro: number }) => ({
-              id: c.id,
-              data: c.data.slice(0, 10),
-              produtoId: c.produtoId,
-              produtoNome: c.produto?.nome ?? "",
-              quantidadeTotal: c.quantidadeTotal,
-              preco: Number(c.preco),
-              percParceiro: c.percParceiro,
-            }),
-          ),
-        );
+        setEditFechMeeiroColheitas((data.colheitas ?? []).map(paraEditar));
         const valesAbertos = (data.vales ?? [])
           .filter((v: { status: string }) => v.status === "ABERTO")
           .reduce((s: number, v: { valor: number }) => s + Number(v.valor), 0);
@@ -1098,6 +1092,7 @@ export default function RocasClient({
       const res = await fetch(`/api/fechamento-meeiro/${f.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
       setFechamentosMeeiroState((prev) => prev.filter((x) => x.id !== f.id));
+      router.refresh();
       setValesState((prev) =>
         prev.map((v) =>
           v.fechamentoMeeiroId === f.id ? { ...v, status: "ABERTO", fechamentoMeeiroId: null } : v,
@@ -1227,6 +1222,7 @@ export default function RocasClient({
     const marcados = abertosMeeiro.filter((d) => d >= inicioPeriodo && d <= fimPeriodo);
     setFecharDatasAdicionais(marcados.length > 0 ? marcados : [todayStr]);
     setFecharCalNav({ year: new Date().getFullYear(), month: new Date().getMonth() });
+    setFecharPrecos({});
     setFecharMeeiroModal(item);
   }
 
@@ -1239,6 +1235,11 @@ export default function RocasClient({
   const [fechForm, setFechForm] = useState(emptyFechForm);
   const [savingFech, setSavingFech] = useState(false);
   const [fechError, setFechError] = useState("");
+  // Preço da caixa acertado em cada fechamento — só o que foi mexido na tela.
+  const [fechPrecos, setFechPrecos] = useState<PrecosEditados>({});
+  const [fecharPrecos, setFecharPrecos] = useState<PrecosEditados>({});
+  const [editFechPrecos, setEditFechPrecos] = useState<PrecosEditados>({});
+  const [editFechMeeiroPrecos, setEditFechMeeiroPrecos] = useState<PrecosEditados>({});
   const [deleteFechTarget, setDeleteFechTarget] =
     useState<FechamentoRecord | null>(null);
   const [deletingFech, setDeletingFech] = useState(false);
@@ -1310,6 +1311,10 @@ export default function RocasClient({
   useEffect(() => {
     setFechamentosState(initialFechamentos ?? []);
   }, [initialFechamentos]);
+  useEffect(() => {
+    // O preço acertado no fechamento do produtor corrige o do meeiro pendente.
+    setFechamentosMeeiroState(initialFechamentosMeeiro);
+  }, [initialFechamentosMeeiro]);
 
   // Recalcula o bruto e a embalagem do meeiro quando o período muda no modal de fechamento
   useEffect(() => {
@@ -1319,8 +1324,7 @@ export default function RocasClient({
       c.data.slice(0, 10) >= fecharDataInicio &&
       c.data.slice(0, 10) <= fecharDataFim
     )
-    const bruto = csRange.reduce((s, c) => s + arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * Number(c.preco), 0)
-    setFecharBruto(bruto)
+    setFecharBruto(brutoDoMeeiro(csRange))
     // Embalagem devida pelo meeiro no período: caixas do meeiro × bandeja de cada
     // colheita (mesma regra da lista "Valor a receber" e do recibo avulso). O campo
     // do formulário guarda o custo TOTAL do período e o envio desconta só a fatia
@@ -1347,6 +1351,7 @@ export default function RocasClient({
 
   // Ao selecionar produtor: auto-preenche datas (a partir do último fechamento) e custos dos lançamentos
   useEffect(() => {
+    setFechPrecos({});
     if (!showFechModal || !fechForm.produtorId) return;
     const today = hojeISO();
     const prodFechs = fechamentosState
@@ -2386,7 +2391,7 @@ export default function RocasClient({
         );
         const valorAberto = abertas.reduce((s, c) => {
           const caixas = arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100));
-          return s + caixas * c.preco - caixas * c.bandeja;
+          return s + caixas * precoDoMeeiro(c) - caixas * c.bandeja;
         }, 0);
         const pendentes = fechs.filter((f) => f.status !== "PAGO");
         const valorPendentes = pendentes.reduce((s, f) => s + f.valorPago, 0);
@@ -2815,7 +2820,7 @@ export default function RocasClient({
     const meeiroNome = forceMeeiroNome ?? meeiroObj?.nome;
     const valorEmba = meeiroObj?.valorEmba ?? 0;
     const totalBruto = dados.reduce(
-      (s, c) => s + arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * c.preco,
+      (s, c) => s + arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * precoDoMeeiro(c),
       0,
     );
     const totalEmba = dados.reduce(
@@ -2828,9 +2833,9 @@ export default function RocasClient({
         ? `<tr><td colspan="10" style="text-align:center;padding:24px;color:#9ca3af">Nenhum lançamento encontrado</td></tr>`
         : dados
             .map((c) => {
-              const vm = arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * c.preco;
+              const vm = arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * precoDoMeeiro(c);
               const de = valorEmba * arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100));
-              return `<tr><td>${fmtDate(c.data)}</td><td>${c.rocaNome ?? "—"}</td><td>${c.produtoNome}</td><td>${c.bandeja > 0 ? fmtCurrency(c.bandeja) : "—"}</td><td>${fmtNum(c.quantidadeTotal, 0)}</td><td>${c.descarte > 0 ? fmtNum(c.descarte, 0) : "0"}</td><td>${fmtCurrency(c.preco)}</td><td>${c.percParceiro}%</td><td class="bold">${fmtCurrency(vm)}</td><td style="color:#e87320">- ${fmtCurrency(de)}</td></tr>`;
+              return `<tr><td>${fmtDate(c.data)}</td><td>${c.rocaNome ?? "—"}</td><td>${c.produtoNome}</td><td>${c.bandeja > 0 ? fmtCurrency(c.bandeja) : "—"}</td><td>${fmtNum(c.quantidadeTotal, 0)}</td><td>${c.descarte > 0 ? fmtNum(c.descarte, 0) : "0"}</td><td>${fmtCurrency(precoDoMeeiro(c))}</td><td>${c.percParceiro}%</td><td class="bold">${fmtCurrency(vm)}</td><td style="color:#e87320">- ${fmtCurrency(de)}</td></tr>`;
             })
             .join("");
     const percLabel = dados[0]?.percParceiro ?? 0;
@@ -2857,7 +2862,7 @@ export default function RocasClient({
     const rows = dados
       .map(
         (c) =>
-          `<tr><td>${fmtDate(c.data)}</td><td>${c.rocaNome ?? "—"}</td><td>${c.produtoNome}</td><td>${c.bandeja > 0 ? fmtCurrency(c.bandeja) : "—"}</td><td>${fmtNum(c.quantidadeTotal, 0)}</td><td>${c.descarte > 0 ? fmtNum(c.descarte, 0) : "0"}</td><td>${fmtCurrency(c.preco)}</td><td>${c.percParceiro}%</td><td class="bold">${fmtCurrency(arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * c.preco)}</td></tr>`,
+          `<tr><td>${fmtDate(c.data)}</td><td>${c.rocaNome ?? "—"}</td><td>${c.produtoNome}</td><td>${c.bandeja > 0 ? fmtCurrency(c.bandeja) : "—"}</td><td>${fmtNum(c.quantidadeTotal, 0)}</td><td>${c.descarte > 0 ? fmtNum(c.descarte, 0) : "0"}</td><td>${fmtCurrency(precoDoMeeiro(c))}</td><td>${c.percParceiro}%</td><td class="bold">${fmtCurrency(arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * precoDoMeeiro(c))}</td></tr>`,
       )
       .join("");
     const embaRow =
@@ -2879,7 +2884,7 @@ export default function RocasClient({
     });
     const parc = parceirosState.find((p) => p.id === repParcId);
     const totalRep = dados.reduce(
-      (s, c) => s + arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * c.preco,
+      (s, c) => s + arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * precoDoMeeiro(c),
       0,
     );
     const rows =
@@ -2888,7 +2893,7 @@ export default function RocasClient({
         : dados
             .map(
               (c) =>
-                `<tr><td>${c.parceiroNome ?? "—"}</td><td>${fmtDate(c.data)}</td><td>${c.rocaNome ?? "—"}</td><td>${c.produtoNome}</td><td>${fmtNum(c.quantidadeTotal, 0)}</td><td>${c.descarte > 0 ? fmtNum(c.descarte, 0) : "0"}</td><td>${c.percParceiro}%</td><td class="bold">${fmtCurrency(arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * c.preco)}</td></tr>`,
+                `<tr><td>${c.parceiroNome ?? "—"}</td><td>${fmtDate(c.data)}</td><td>${c.rocaNome ?? "—"}</td><td>${c.produtoNome}</td><td>${fmtNum(c.quantidadeTotal, 0)}</td><td>${c.descarte > 0 ? fmtNum(c.descarte, 0) : "0"}</td><td>${c.percParceiro}%</td><td class="bold">${fmtCurrency(arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100)) * precoDoMeeiro(c))}</td></tr>`,
             )
             .join("");
     abrirJanela(
@@ -6364,7 +6369,7 @@ export default function RocasClient({
                 const caixas = arredondarCaixas(
                   (c.quantidadeTotal - c.descarte) * (c.percParceiro / 100),
                 );
-                return s + caixas * c.preco - caixas * c.bandeja;
+                return s + caixas * precoDoMeeiro(c) - caixas * c.bandeja;
               }, 0);
               return {
                 meeiro: m,
@@ -7521,13 +7526,7 @@ export default function RocasClient({
               .filter((v) => v.fechamentoId === f.id)
               .reduce((s, v) => s + v.valor, 0);
             return calcularFechamento(
-              doPeriodo.map((c) => ({
-                quantidadeTotal: c.quantidadeTotal,
-                descarte: c.descarte,
-                preco: c.preco,
-                parceiroId: c.parceiroId,
-                percParceiro: c.percParceiro,
-              })),
+              doPeriodo,
               {
                 combustivel: f.combustivel,
                 bandejaEmbalagem: f.bandejaEmbalagem,
@@ -7610,6 +7609,10 @@ export default function RocasClient({
             ) {
               return;
             }
+            if (temPrecoInvalido(fechPrecos)) {
+              setFechError("Há um preço de caixa inválido. Ele precisa ser maior que zero.");
+              return;
+            }
             setSavingFech(true);
             setFechError("");
             try {
@@ -7631,9 +7634,14 @@ export default function RocasClient({
                   creditos: fechDebitarBandeja ? Number(fechForm.creditos) || 0 : 0,
                   debitosAnteriores: fechDebitarBandeja ? Number(fechForm.debitosAnteriores) || 0 : 0,
                   valeIds: fechValesSelecionados,
+                  precos: precosParaEnviar(fechPrecos),
                 }),
               });
-              if (!res.ok) throw new Error();
+              if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                setFechError(err?.error ?? "Erro ao salvar");
+                return;
+              }
               const saved = await res.json();
               const produtor = produtoresState.find(
                 (p) => p.id === saved.produtorId,
@@ -7666,6 +7674,8 @@ export default function RocasClient({
               setFechValesSelecionados([]);
               setFechDebitarBandeja(true);
               setShowFechModal(false);
+              // Traz do servidor os preços acertados nas colheitas.
+              if (precosParaEnviar(fechPrecos).length > 0) router.refresh();
               toast.success("Fechamento criado", produtor?.nome ?? "");
               window.open(`/imprimir/pagamento/${saved.id}`, "_blank");
             } catch {
@@ -7703,6 +7713,7 @@ export default function RocasClient({
                 prev.filter((f) => f.id !== deleteFechTarget.id),
               );
               setDeleteFechTarget(null);
+              router.refresh();
               toast.success("Fechamento excluído");
             } catch {
               toast.error("Erro ao excluir");
@@ -8738,10 +8749,6 @@ export default function RocasClient({
                                   new Date(c.data) >= inicio &&
                                   new Date(c.data) <= fim,
                               );
-                              const bruto = cx.reduce(
-                                (s, c) => s + (c.quantidadeTotal - c.descarte) * c.preco,
-                                0,
-                              );
                               const valesAbertosProd = valesState.filter(
                                 (v) =>
                                   v.produtorId === fechForm.produtorId &&
@@ -8752,20 +8759,24 @@ export default function RocasClient({
                                   fechValesSelecionados.includes(v.id),
                                 )
                                 .reduce((s, v) => s + v.valor, 0);
-                              const ded = fechDebitarBandeja
-                                ? (parseFloat(fechForm.combustivel) || 0) +
-                                  (parseFloat(fechForm.bandejaEmbalagem) || 0) +
-                                  (parseFloat(fechForm.valesDinheiro) || 0) +
-                                  valesAvulsos +
-                                  (parseFloat(fechForm.creditos) || 0) +
-                                  (parseFloat(fechForm.debitosAnteriores) || 0)
-                                : 0;
-                              const liquido = bruto - ded;
-                              const totalPercMeeiro = prod.parceiros.reduce(
-                                (s, p) => s + p.percentual,
-                                0,
+                              // A mesma conta do recibo (lib/fechamento-calc), já com os
+                              // preços de caixa acertados abaixo.
+                              const valorDed = (v: string) =>
+                                fechDebitarBandeja ? parseFloat(v) || 0 : 0;
+                              const calculo = calcularFechamento(
+                                comPrecosEditados(cx, fechPrecos),
+                                {
+                                  combustivel: valorDed(fechForm.combustivel),
+                                  bandejaEmbalagem: valorDed(fechForm.bandejaEmbalagem),
+                                  valesDinheiro: valorDed(fechForm.valesDinheiro),
+                                  creditos: valorDed(fechForm.creditos),
+                                  debitosAnteriores: valorDed(fechForm.debitosAnteriores),
+                                },
+                                valesAvulsos,
                               );
-                              const percProdutor = 100 - totalPercMeeiro;
+                              const bruto = calculo.totalBruto;
+                              const ded = calculo.totalDeducoes + valesAvulsos;
+                              const liquido = calculo.liquidoTotal;
                               return (
                                 <>
                                   {/* Período detectado */}
@@ -9193,6 +9204,13 @@ export default function RocasClient({
                                     </div>
                                   </div>
 
+                                  {/* Preço da caixa do meeiro e do produtor */}
+                                  <PrecosFechamento
+                                    colheitas={cx}
+                                    valor={fechPrecos}
+                                    onChange={setFechPrecos}
+                                  />
+
                                   {/* Resumo financeiro */}
                                   <div
                                     style={{
@@ -9344,7 +9362,7 @@ export default function RocasClient({
                                       </span>
                                     </div>
 
-                                    {prod.parceiros.length > 0 && (
+                                    {calculo.meeiros.length > 0 && (
                                       <>
                                         <div
                                           style={{
@@ -9357,9 +9375,9 @@ export default function RocasClient({
                                         >
                                           Divisão
                                         </div>
-                                        {prod.parceiros.map((p) => (
+                                        {calculo.meeiros.map((m) => (
                                           <div
-                                            key={p.id}
+                                            key={m.parceiroId}
                                             style={{
                                               display: "flex",
                                               justifyContent: "space-between",
@@ -9367,7 +9385,7 @@ export default function RocasClient({
                                             }}
                                           >
                                             <span style={{ color: "#7c3aed" }}>
-                                              {p.nome} ({p.percentual}%)
+                                              {parceirosState.find((p) => p.id === m.parceiroId)?.nome ?? "Meeiro"} ({fmtNum(m.caixas, 0)} cx)
                                             </span>
                                             <span
                                               style={{
@@ -9375,9 +9393,7 @@ export default function RocasClient({
                                                 color: "#7c3aed",
                                               }}
                                             >
-                                              {fmtCurrency(
-                                                (liquido * p.percentual) / 100,
-                                              )}
+                                              {fmtCurrency(m.liquido)}
                                             </span>
                                           </div>
                                         ))}
@@ -9396,7 +9412,7 @@ export default function RocasClient({
                                               color: NAVY,
                                             }}
                                           >
-                                            {prod.nome} ({percProdutor}%)
+                                            {prod.nome}
                                           </span>
                                           <span
                                             style={{
@@ -9404,9 +9420,7 @@ export default function RocasClient({
                                               color: GREEN,
                                             }}
                                           >
-                                            {fmtCurrency(
-                                              (liquido * percProdutor) / 100,
-                                            )}
+                                            {fmtCurrency(calculo.produtor.liquido)}
                                           </span>
                                         </div>
                                       </>
@@ -9608,11 +9622,10 @@ export default function RocasClient({
                           <tbody>
                             {relatorioPreview.colheitas.map((c) => {
                               const liquido = c.quantidadeTotal - c.descarte;
-                              const sub = liquido * c.preco;
-                              const percProdutorRow = c.parceiroId
-                                ? 100 - c.percParceiro
-                                : 100;
-                              const repasse = sub * (percProdutorRow / 100);
+                              const preco = precoDoProdutor(c);
+                              const sub = liquido * preco;
+                              // Mesma conta do recibo: caixas do produtor × preço dele.
+                              const repasse = dividirColheita(c).brutoProdutor;
                               return (
                                 <tr key={c.id} style={{ borderTop: "1px solid #f0f1f3" }}>
                                   <td style={{ padding: "6px 8px" }}>{fmtDate(c.data)}</td>
@@ -9624,7 +9637,7 @@ export default function RocasClient({
                                     {liquido.toFixed(0)}
                                   </td>
                                   <td style={{ padding: "6px 8px", textAlign: "right" }}>
-                                    {fmtCurrency(c.preco)}
+                                    {fmtCurrency(preco)}
                                   </td>
                                   <td style={{ padding: "6px 8px", textAlign: "right" }}>
                                     {fmtCurrency(sub)}
@@ -10615,21 +10628,14 @@ export default function RocasClient({
                         debitosAnteriores: String(f.debitosAnteriores),
                       });
                       setEditFechColheitas([]);
+                      setEditFechPrecos({});
                       setEditFechValesAbertos(0);
                       setEditFechTarget(f);
                       try {
                         const res = await fetch(`/api/fechamento/${f.id}`);
                         if (res.ok) {
                           const data = await res.json();
-                          setEditFechColheitas((data.colheitas ?? []).map((c: { id: string; data: string; produtoId: string; produto: { nome: string }; quantidadeTotal: number; preco: number; percParceiro: number }) => ({
-                            id: c.id,
-                            data: c.data.slice(0, 10),
-                            produtoId: c.produtoId,
-                            produtoNome: c.produto?.nome ?? '',
-                            quantidadeTotal: c.quantidadeTotal,
-                            preco: Number(c.preco),
-                            percParceiro: c.percParceiro,
-                          })));
+                          setEditFechColheitas((data.colheitas ?? []).map(paraEditar));
                           const valesAbertos = (data.vales ?? []).filter((v: { status: string }) => v.status === 'ABERTO').reduce((s: number, v: { valor: number }) => s + Number(v.valor), 0);
                           setEditFechValesAbertos(valesAbertos);
                         }
@@ -10873,6 +10879,18 @@ export default function RocasClient({
                 </FormField>
               </div>
 
+              <PrecosFechamento
+                colheitas={editFechColheitas}
+                valor={editFechPrecos}
+                onChange={setEditFechPrecos}
+                travado={editFechTarget.status === 'PAGO' ? 'Fechamento já pago: o preço da caixa não muda mais.' : undefined}
+              />
+              {editFechForm.valorPago !== '' && precosParaEnviar(editFechPrecos).length > 0 && (
+                <p style={{ margin: '-6px 0 0', fontSize: 12, color: '#b45309' }}>
+                  O &quot;Valor Recebido&quot; foi digitado à mão e vale mais que o cálculo. Apague-o para usar os preços acima.
+                </p>
+              )}
+
               {/* Deduções */}
               <div style={{ fontSize: 13, fontWeight: 700, color: NAVY, marginTop: 4, marginBottom: -4 }}>Deduções</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -10905,6 +10923,10 @@ export default function RocasClient({
                       setEditFechError('Preencha as datas obrigatórias.');
                       return;
                     }
+                    if (temPrecoInvalido(editFechPrecos)) {
+                      setEditFechError('Há um preço de caixa inválido. Ele precisa ser maior que zero.');
+                      return;
+                    }
                     setSavingEditFech(true);
                     setEditFechError('');
                     try {
@@ -10929,9 +10951,10 @@ export default function RocasClient({
                           valesDinheiro: parseFloat(editFechForm.valesDinheiro) || 0,
                           creditos: parseFloat(editFechForm.creditos) || 0,
                           debitosAnteriores: parseFloat(editFechForm.debitosAnteriores) || 0,
+                          precos: precosParaEnviar(editFechPrecos),
                         }),
                       });
-                      if (!res.ok) throw new Error('Erro ao salvar');
+                      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Erro ao salvar. Tente novamente.');
                       const saved = await res.json();
                       setFechamentosState(prev => prev.map(f => f.id === saved.id ? {
                         ...f,
@@ -10946,9 +10969,10 @@ export default function RocasClient({
                         creditos: Number(saved.creditos),
                         debitosAnteriores: Number(saved.debitosAnteriores),
                       } : f));
+                      router.refresh();
                       setEditFechTarget(null);
-                    } catch {
-                      setEditFechError('Erro ao salvar. Tente novamente.');
+                    } catch (e) {
+                      setEditFechError(e instanceof Error && e.message ? e.message : 'Erro ao salvar. Tente novamente.');
                     } finally {
                       setSavingEditFech(false);
                     }
@@ -11041,6 +11065,21 @@ export default function RocasClient({
                 </FormField>
               </div>
 
+              <PrecosFechamento
+                colheitas={editFechMeeiroColheitas}
+                lados={['meeiro']}
+                valor={editFechMeeiroPrecos}
+                onChange={(novo) => {
+                  // O valor deste fechamento é gravado: acompanha a diferença do preço.
+                  const bruto = (p: PrecosEditados) => brutoDoMeeiro(comPrecosEditados(editFechMeeiroColheitas, p));
+                  const delta = bruto(novo) - bruto(editFechMeeiroPrecos);
+                  const somar = (v: string) => String(Math.max(0, Math.round(((parseFloat(v) || 0) + delta) * 100) / 100));
+                  setEditFechMeeiroPrecos(novo);
+                  if (delta !== 0) setEditFechMeeiroForm(f => ({ ...f, valorBruto: somar(f.valorBruto), valorPago: somar(f.valorPago) }));
+                }}
+                travado={editFechMeeiroTarget.status === 'PAGO' ? 'Fechamento já pago: o preço da caixa não muda mais.' : undefined}
+              />
+
               {/* Deduções */}
               <div style={{ fontSize: 13, fontWeight: 700, color: NAVY, marginTop: 4, marginBottom: -4 }}>Deduções</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -11076,6 +11115,10 @@ export default function RocasClient({
                       setEditFechMeeiroError('Preencha as datas obrigatórias.');
                       return;
                     }
+                    if (temPrecoInvalido(editFechMeeiroPrecos)) {
+                      setEditFechMeeiroError('Há um preço de caixa inválido. Ele precisa ser maior que zero.');
+                      return;
+                    }
                     setSavingEditFechMeeiro(true);
                     setEditFechMeeiroError('');
                     try {
@@ -11101,9 +11144,10 @@ export default function RocasClient({
                           creditos: parseFloat(editFechMeeiroForm.creditos) || 0,
                           debitosAnteriores: parseFloat(editFechMeeiroForm.debitosAnteriores) || 0,
                           valesDeduzidos: parseFloat(editFechMeeiroForm.valesDeduzidos) || 0,
+                          precos: precosParaEnviar(editFechMeeiroPrecos),
                         }),
                       });
-                      if (!res.ok) throw new Error('Erro ao salvar');
+                      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Erro ao salvar. Tente novamente.');
                       const saved = await res.json();
                       setFechamentosMeeiroState(prev => prev.map(f => f.id === saved.id ? {
                         ...f,
@@ -11119,9 +11163,10 @@ export default function RocasClient({
                         debitosAnteriores: Number(saved.debitosAnteriores),
                         valesDeduzidos: Number(saved.valesDeduzidos),
                       } : f));
+                      router.refresh();
                       setEditFechMeeiroTarget(null);
-                    } catch {
-                      setEditFechMeeiroError('Erro ao salvar. Tente novamente.');
+                    } catch (e) {
+                      setEditFechMeeiroError(e instanceof Error && e.message ? e.message : 'Erro ao salvar. Tente novamente.');
                     } finally {
                       setSavingEditFechMeeiro(false);
                     }
@@ -11587,9 +11632,20 @@ export default function RocasClient({
             // de todas as caixas); o meeiro só paga a fatia proporcional ao seu percentual,
             // nunca o valor cheio.
             const dedManual = dedManualTotal * (percentualMeeiro / 100);
+            // Colheitas do período e o bruto já com o preço da caixa acertado aqui.
+            const colheitasFechar = colheitas.filter(
+              (c) =>
+                c.parceiroId === meeiro.id &&
+                c.data.slice(0, 10) >= fecharDataInicio &&
+                c.data.slice(0, 10) <= fecharDataFim,
+            );
+            const brutoAcertado =
+              Object.keys(fecharPrecos).length > 0
+                ? brutoDoMeeiro(comPrecosEditados(colheitasFechar, fecharPrecos))
+                : fecharBruto;
             const valorPago = Math.max(
               0,
-              fecharBruto - dedManual - valesDeduzidos - pagosAnteriores,
+              brutoAcertado - dedManual - valesDeduzidos - pagosAnteriores,
             );
             const historico = fechamentosMeeiroState.filter(
               (f) => f.parceiroId === meeiro.id,
@@ -11617,6 +11673,10 @@ export default function RocasClient({
               ) {
                 return;
               }
+              if (temPrecoInvalido(fecharPrecos)) {
+                setFecharMeeiroError("Há um preço de caixa inválido. Ele precisa ser maior que zero.");
+                return;
+              }
               setSavingFecharMeeiro(true);
               setFecharMeeiroError("");
               try {
@@ -11629,7 +11689,8 @@ export default function RocasClient({
                     dataFim: fecharDataFim,
                     dataPagamento: fecharDataPagamento,
                     datasAdicionais: fecharDatasAdicionais,
-                    valorBruto: fecharBruto,
+                    valorBruto: brutoAcertado,
+                    precos: precosParaEnviar(fecharPrecos),
                     combustivel:
                       (parseFloat(fecharDedForm.combustivel) || 0) *
                       (percentualMeeiro / 100),
@@ -11649,7 +11710,11 @@ export default function RocasClient({
                     pagamentoIds: fecharPagosSelecionados,
                   }),
                 });
-                if (!res.ok) throw new Error();
+                if (!res.ok) {
+                  const err = await res.json().catch(() => ({}));
+                  setFecharMeeiroError(err?.error ?? "Erro ao salvar");
+                  return;
+                }
                 const saved = await res.json();
                 const record: FechamentoMeeiroRecord = {
                   id: saved.id,
@@ -11699,6 +11764,8 @@ export default function RocasClient({
                 }
                 setFecharValesSelecionados([]);
                 setFecharPagosSelecionados([]);
+                if (precosParaEnviar(fecharPrecos).length > 0) router.refresh();
+                setFecharPrecos({});
                 toast.success("Fechamento criado", meeiro.nome);
                 window.open(`/imprimir/fechamento-meeiro/${saved.id}`, "_blank");
               } catch {
@@ -11774,6 +11841,7 @@ export default function RocasClient({
                   ),
                 );
                 setConfirmDeleteFechMeeiroId(null);
+                router.refresh();
                 toast.success("Fechamento excluído");
               } catch {
                 toast.error("Erro ao excluir");
@@ -11893,7 +11961,7 @@ export default function RocasClient({
                       <span
                         style={{ fontSize: 18, fontWeight: 800, color: NAVY }}
                       >
-                        {fmtCurrency(fecharBruto)}
+                        {fmtCurrency(brutoAcertado)}
                       </span>
                     </div>
 
@@ -12306,6 +12374,13 @@ export default function RocasClient({
                       </div>
                     )}
 
+                    <PrecosFechamento
+                      colheitas={colheitasFechar}
+                      lados={["meeiro"]}
+                      valor={fecharPrecos}
+                      onChange={setFecharPrecos}
+                    />
+
                     <div
                       style={{
                         display: "flex",
@@ -12490,21 +12565,14 @@ export default function RocasClient({
                                       valesDeduzidos: String(f.valesDeduzidos),
                                     });
                                     setEditFechMeeiroColheitas([]);
+    setEditFechMeeiroPrecos({});
                                     setEditFechMeeiroValesAbertos(0);
                                     setEditFechMeeiroTarget(f);
                                     try {
                                       const res = await fetch(`/api/fechamento-meeiro/${f.id}`);
                                       if (res.ok) {
                                         const data = await res.json();
-                                        setEditFechMeeiroColheitas((data.colheitas ?? []).map((c: { id: string; data: string; produtoId: string; produto: { nome: string }; quantidadeTotal: number; preco: number; percParceiro: number }) => ({
-                                          id: c.id,
-                                          data: c.data.slice(0, 10),
-                                          produtoId: c.produtoId,
-                                          produtoNome: c.produto?.nome ?? '',
-                                          quantidadeTotal: c.quantidadeTotal,
-                                          preco: Number(c.preco),
-                                          percParceiro: c.percParceiro,
-                                        })));
+                                        setEditFechMeeiroColheitas((data.colheitas ?? []).map(paraEditar));
                                         const valesAbertos = (data.vales ?? []).filter((v: { status: string }) => v.status === 'ABERTO').reduce((s: number, v: { valor: number }) => s + Number(v.valor), 0);
                                         setEditFechMeeiroValesAbertos(valesAbertos);
                                       }

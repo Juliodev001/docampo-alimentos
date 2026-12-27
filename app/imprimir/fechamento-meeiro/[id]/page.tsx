@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'next/navigation'
-import { arredondarCaixas } from '@/lib/fechamento-calc'
+import { arredondarCaixas, precoDoMeeiro } from '@/lib/fechamento-calc'
 import { EMPRESA_NOME } from '@/lib/empresa'
 import { enviarReciboWhatsApp } from '@/lib/enviar-whatsapp'
 
@@ -13,6 +13,7 @@ type Produto = { id: string; nome: string }
 type Colheita = {
   id: string; data: string; produto: Produto
   quantidadeTotal: number; preco: number; qualidade: string | null
+  precoProdutor?: number | null; precoMeeiro?: number | null
   descarte: number; percParceiro: number; nrDoc: string | null
   bandeja: number
   roca: { nome: string } | null
@@ -117,7 +118,7 @@ export default function ImprimirFechamentoMeeiro() {
   // Repasse e desconto de embalagem recalculados ao vivo pela regra de arredondamento
   // vigente (caixas do meeiro × preço / × bandeja), para o recibo ficar consistente
   // com a coluna de caixas mesmo em fechamentos fechados antes da mudança da regra.
-  const valorRepasse = colheitas.reduce((s, c) => s + caixasMeeiro(c) * c.preco, 0)
+  const valorRepasse = colheitas.reduce((s, c) => s + caixasMeeiro(c) * precoDoMeeiro(c), 0)
   const descEmb = colheitas.reduce((s, c) => s + caixasMeeiro(c) * (c.bandeja ?? 0), 0)
   const valorRecebido = valorRepasse - descEmb - valesDeduzidos - outrasDeducoes - pagosAbsorvidos
   const rocas = Array.from(new Set(colheitas.map(c => c.roca?.nome).filter(Boolean))) as string[]
@@ -184,7 +185,7 @@ export default function ImprimirFechamentoMeeiro() {
             <tbody>
               {colheitas.map(c => {
                 const liquido = caixasMeeiro(c)
-                const sub = liquido * c.preco
+                const sub = liquido * precoDoMeeiro(c)
                 const repasse = sub
                 return (
                   <tr key={c.id}>
@@ -192,7 +193,7 @@ export default function ImprimirFechamentoMeeiro() {
                     <td style={{ ...cell, textAlign: 'center' as const }}>{c.nrDoc ?? '—'}</td>
                     <td style={{ ...cell, textAlign: 'right' as const }}>{liquido.toFixed(0)}</td>
                     <td style={cell}>{c.produto.nome}{c.qualidade ? ` — ${c.qualidade}` : ''}</td>
-                    <td style={{ ...cell, textAlign: 'right' as const }}>{fmtN(c.preco)}</td>
+                    <td style={{ ...cell, textAlign: 'right' as const }}>{fmtN(precoDoMeeiro(c))}</td>
                     <td style={{ ...cell, textAlign: 'right' as const }}>{fmtN(sub)}</td>
                     <td style={{ ...cell, textAlign: 'right' as const, fontWeight: 700 }}>{fmtN(repasse)}</td>
                   </tr>

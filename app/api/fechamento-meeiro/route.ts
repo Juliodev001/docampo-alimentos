@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getSession } from '@/lib/session'
 import { s } from '@/lib/serialize'
+import { memCache } from '@/lib/mem-cache'
+import { aplicarPrecos, lerPrecosDoCorpo, ErroPreco } from '@/lib/precos-fechamento-db'
 
 export async function GET(req: NextRequest) {
   const session = await getSession()
@@ -38,7 +40,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const precos = lerPrecosDoCorpo(body.precos, ['meeiro'])
     const fechamento = await prisma.$transaction(async (tx) => {
+      // Preço da caixa acertado com o meeiro (o valorBruto já vem com ele).
+      await aplicarPrecos(tx, {
+        escopo: { parceiroId }, inicio: new Date(dataInicio), fim: new Date(dataFim), precos,
+      })
       const ids = Array.isArray(valeIds) ? valeIds : []
       let valesDeduzidos = 0
 
@@ -112,8 +119,10 @@ export async function POST(req: NextRequest) {
 
       return created
     })
+    if (precos.length > 0) memCache.invalidate('colheita')
     return NextResponse.json(s(fechamento), { status: 201 })
   } catch (e) {
+    if (e instanceof ErroPreco) return NextResponse.json({ error: e.message }, { status: e.status })
     const msg = e instanceof Error ? e.message : String(e)
     return NextResponse.json({ error: msg }, { status: 500 })
   }

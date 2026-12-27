@@ -71,6 +71,8 @@ export async function GET(
         quantidadeTotal: true,
         descarte: true,
         preco: true,
+        precoProdutor: true,
+        precoMeeiro: true,
         parceiroId: true,
         percParceiro: true,
       },
@@ -93,13 +95,7 @@ export async function GET(
       .reduce((soma, v) => soma + Number(v.valor), 0)
 
     const calc = calcularFechamento(
-      doPeriodo.map(c => ({
-        quantidadeTotal: c.quantidadeTotal,
-        descarte: c.descarte,
-        preco: Number(c.preco),
-        parceiroId: c.parceiroId,
-        percParceiro: c.percParceiro,
-      })),
+      doPeriodo,
       {
         combustivel: Number(f.combustivel),
         bandejaEmbalagem: Number(f.bandejaEmbalagem),

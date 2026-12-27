@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'next/navigation'
-import { arredondarCaixas } from '@/lib/fechamento-calc'
+import { arredondarCaixas, precoDoMeeiro } from '@/lib/fechamento-calc'
 import { EMPRESA_NOME } from '@/lib/empresa'
 import { enviarReciboWhatsApp } from '@/lib/enviar-whatsapp'
 
@@ -13,6 +13,7 @@ type Parceiro = { id: string; nome: string; cpf: string | null; telefone?: strin
 type Colheita = {
   id: string; data: string; produto: Produto
   quantidadeTotal: number; preco: number; qualidade: string | null
+  precoProdutor?: number | null; precoMeeiro?: number | null
   descarte: number; nrDoc: string | null; bandeja: number; percParceiro: number
   roca: { nome: string } | null
 }
@@ -88,7 +89,7 @@ export default function ImprimirMeeiro() {
   const pagamentosAnteriores = data.pagamentosAnteriores ?? 0
 
   const totalQtd     = colheitas.reduce((s, c) => { const perc = (c.percParceiro ?? parceiro.percentual) / 100; return s + arredondarCaixas((c.quantidadeTotal - c.descarte) * perc) }, 0)
-  const valorRepasse = colheitas.reduce((s, c) => { const perc = (c.percParceiro ?? parceiro.percentual) / 100; return s + arredondarCaixas((c.quantidadeTotal - c.descarte) * perc) * c.preco }, 0)
+  const valorRepasse = colheitas.reduce((s, c) => { const perc = (c.percParceiro ?? parceiro.percentual) / 100; return s + arredondarCaixas((c.quantidadeTotal - c.descarte) * perc) * precoDoMeeiro(c) }, 0)
   const descEmba     = colheitas.reduce((s, c) => { const perc = (c.percParceiro ?? parceiro.percentual) / 100; return s + arredondarCaixas((c.quantidadeTotal - c.descarte) * perc) * (c.bandeja ?? 0) }, 0)
   const abatimEmprestimo = 0
   const valorRecebido = Math.max(0, valorRepasse - descEmba - abatimEmprestimo - pagamentosAnteriores)
@@ -159,7 +160,7 @@ export default function ImprimirMeeiro() {
             ) : colheitas.map(c => {
               const percShare = (c.percParceiro ?? parceiro.percentual) / 100
               const qtdParceiro = arredondarCaixas((c.quantidadeTotal - c.descarte) * percShare)
-              const subParceiro = qtdParceiro * c.preco
+              const subParceiro = qtdParceiro * precoDoMeeiro(c)
               const repasse = subParceiro
               return (
                 <tr key={c.id}>
@@ -167,7 +168,7 @@ export default function ImprimirMeeiro() {
                   <td style={{ ...cell, textAlign: 'center' as const }}>{c.nrDoc ?? '—'}</td>
                   <td style={{ ...cell, textAlign: 'right' as const }}>{qtdParceiro.toFixed(0)}</td>
                   <td style={cell}>{c.produto.nome}{c.qualidade ? ` — ${c.qualidade}` : ''}</td>
-                  <td style={{ ...cell, textAlign: 'right' as const }}>{fmtN(c.preco)}</td>
+                  <td style={{ ...cell, textAlign: 'right' as const }}>{fmtN(precoDoMeeiro(c))}</td>
                   <td style={{ ...cell, textAlign: 'right' as const }}>{fmtN(subParceiro)}</td>
                   <td style={{ ...cell, textAlign: 'right' as const, fontWeight: 700 }}>{fmtN(repasse)}</td>
                 </tr>

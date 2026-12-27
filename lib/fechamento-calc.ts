@@ -13,6 +13,11 @@
  * 3. Vales vinculados ao fechamento são dívida pessoal do produtor: descontados
  *    100% da parte dele, além do campo "Vales Dinheiro" (que é rateado como as
  *    demais deduções).
+ * 4. Preço acertado no fechamento (definido em 2026-12-27): a porcentagem divide as
+ *    CAIXAS, sempre igual; no fechamento dá para acertar um preço de caixa para o
+ *    produtor e outro para o meeiro, por produto. Sem preço acertado vale o preço do
+ *    lançamento e a conta é a de sempre. O rateio das deduções continua pelo valor
+ *    LANÇADO: mexer no preço de um nunca muda o que o outro recebe.
  *
  * Toda tela que exibe valores de fechamento (novo, detalhe, recibos, dashboard)
  * DEVE usar esta função — nunca reimplementar a fórmula localmente.
@@ -28,12 +33,50 @@ export function arredondarCaixas(caixas: number): number {
   return Math.ceil(caixas - 0.5)
 }
 
+/** Número, texto ou Decimal do Prisma — Number() entende os três. */
+type Valor = number | string | { toNumber(): number }
+
 export type ColheitaCalc = {
   quantidadeTotal: number
   descarte: number
-  preco: number | string
+  preco: Valor
   parceiroId?: string | null
   percParceiro?: number
+  /** Preço da caixa acertado no fechamento (null = vale o do lançamento). */
+  precoProdutor?: Valor | null
+  precoMeeiro?: Valor | null
+}
+
+type Precos = Pick<ColheitaCalc, 'preco' | 'precoProdutor' | 'precoMeeiro'>
+/** Preço da caixa que vale para o meeiro: o acertado no fechamento ou o lançado. */
+export function precoDoMeeiro(c: Precos): number {
+  return Number(c.precoMeeiro ?? c.preco)
+}
+/** Preço da caixa que vale para o produtor: o acertado no fechamento ou o lançado. */
+export function precoDoProdutor(c: Precos): number {
+  return Number(c.precoProdutor ?? c.preco)
+}
+
+/**
+ * Divide uma colheita: caixas de cada um (pela porcentagem) e valor de cada um
+ * (caixas × o preço dele). Colheita sem meeiro é toda do produtor.
+ */
+export function dividirColheita(c: ColheitaCalc) {
+  const caixas = c.quantidadeTotal - c.descarte
+  const caixasMeeiro = c.parceiroId ? arredondarCaixas(caixas * ((c.percParceiro ?? 0) / 100)) : 0
+  const pm = precoDoMeeiro(c)
+  const pp = precoDoProdutor(c)
+  const brutoMeeiro = caixasMeeiro * pm
+  // Com o mesmo preço para os dois, o produtor fica com o complemento exato do
+  // total — sem sobra de centavo por arredondamento.
+  const brutoProdutor = pm === pp ? caixas * pp - brutoMeeiro : (caixas - caixasMeeiro) * pp
+  return { caixas, caixasMeeiro, brutoMeeiro, brutoProdutor }
+}
+
+/** Quanto a Do Campo paga por esta colheita (produtor + meeiro). */
+export function custoColheita(c: ColheitaCalc): number {
+  const d = dividirColheita(c)
+  return d.brutoMeeiro + d.brutoProdutor
 }
 
 export type DeducoesCalc = {
@@ -48,8 +91,13 @@ export type ParticipacaoMeeiro = {
   parceiroId: string
   caixas: number
   bruto: number
+  /** Fatia das deduções que cabe a ele (0 a 1). */
+  fracaoDeducao: number
   deducaoRateada: number
   liquido: number
+  /** A parte do PRODUTOR nas colheitas deste meeiro (detalhamento do recibo). */
+  produtorBruto: number
+  produtorLiquido: number
 }
 
 export type ResultadoFechamento = {
@@ -62,6 +110,7 @@ export type ResultadoFechamento = {
   meeiros: ParticipacaoMeeiro[]
   produtor: {
     bruto: number
+    fracaoDeducao: number
     deducaoRateada: number
     abatimentoVales: number
     liquido: number
@@ -78,25 +127,35 @@ export function calcularFechamento(
   let totalCaixas = 0
   let totalBruto = 0
   let brutoProdutor = 0
-  const meeirosMap = new Map<string, { caixas: number; bruto: number }>()
+  // Base do rateio das deduções: valor pelo preço LANÇADO (regra 4).
+  let baseTotal = 0
+  let baseProdutor = 0
+  let caixasProdutor = 0
+  const novo = () => ({
+    caixas: 0, bruto: 0, base: 0,
+    produtorCaixas: 0, produtorBruto: 0, produtorBase: 0,
+  })
+  const meeirosMap = new Map<string, ReturnType<typeof novo>>()
 
   for (const c of colheitas) {
-    const liquido = c.quantidadeTotal - c.descarte
-    const preco = Number(c.preco)
-    const sub = liquido * preco
-    totalCaixas += liquido
-    totalBruto += sub
+    const d = dividirColheita(c)
+    const lancado = dividirColheita({ ...c, precoProdutor: null, precoMeeiro: null })
+    totalCaixas += d.caixas
+    totalBruto += d.brutoMeeiro + d.brutoProdutor
+    baseTotal += lancado.brutoMeeiro + lancado.brutoProdutor
+    brutoProdutor += d.brutoProdutor
+    baseProdutor += lancado.brutoProdutor
+    caixasProdutor += d.caixas - d.caixasMeeiro
 
     if (c.parceiroId) {
-      const caixasMeeiro = arredondarCaixas(liquido * ((c.percParceiro ?? 0) / 100))
-      const brutoMeeiro = caixasMeeiro * preco
-      const atual = meeirosMap.get(c.parceiroId) ?? { caixas: 0, bruto: 0 }
-      atual.caixas += caixasMeeiro
-      atual.bruto += brutoMeeiro
+      const atual = meeirosMap.get(c.parceiroId) ?? novo()
+      atual.caixas += d.caixasMeeiro
+      atual.bruto += d.brutoMeeiro
+      atual.base += lancado.brutoMeeiro
+      atual.produtorCaixas += d.caixas - d.caixasMeeiro
+      atual.produtorBruto += d.brutoProdutor
+      atual.produtorBase += lancado.brutoProdutor
       meeirosMap.set(c.parceiroId, atual)
-      brutoProdutor += sub - brutoMeeiro
-    } else {
-      brutoProdutor += sub
     }
   }
 
@@ -108,24 +167,35 @@ export function calcularFechamento(
     Number(deducoes.debitosAnteriores)
   const vales = Number(valesVinculados)
 
-  const fracao = (bruto: number) => (totalBruto > 0 ? bruto / totalBruto : 0)
+  // Tudo lançado sem preço (zerado) e acertado só no fechamento: não há valor
+  // lançado para ratear, então a fatia é pelas caixas.
+  const fracao = (base: number, caixas: number) =>
+    baseTotal > 0 ? base / baseTotal
+      : totalBruto > 0 && totalCaixas > 0 ? caixas / totalCaixas
+        : 0
 
   const meeiros: ParticipacaoMeeiro[] = Array.from(meeirosMap.entries()).map(
     ([parceiroId, m]) => {
-      const deducaoRateada = totalDeducoes * fracao(m.bruto)
+      const fracaoDeducao = fracao(m.base, m.caixas)
+      const deducaoRateada = totalDeducoes * fracaoDeducao
       return {
         parceiroId,
         caixas: m.caixas,
         bruto: m.bruto,
+        fracaoDeducao,
         deducaoRateada,
         liquido: m.bruto - deducaoRateada,
+        produtorBruto: m.produtorBruto,
+        produtorLiquido: m.produtorBruto - totalDeducoes * fracao(m.produtorBase, m.produtorCaixas),
       }
     },
   )
 
-  const deducaoProdutor = totalDeducoes * fracao(brutoProdutor)
+  const fracaoProdutor = fracao(baseProdutor, caixasProdutor)
+  const deducaoProdutor = totalDeducoes * fracaoProdutor
   const produtor = {
     bruto: brutoProdutor,
+    fracaoDeducao: fracaoProdutor,
     deducaoRateada: deducaoProdutor,
     abatimentoVales: vales,
     liquido: brutoProdutor - deducaoProdutor - vales,

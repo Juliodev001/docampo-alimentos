@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getSession } from '@/lib/session'
+import { custoColheita } from '@/lib/fechamento-calc'
 
 type Periodo = 'dia' | 'semana' | 'mes' | 'ano'
 
@@ -100,6 +101,7 @@ async function somarPeriodo(periodo: Periodo, range: { inicio: Date; fim: Date }
       where: colheitasWhere,
       select: {
         data: true, quantidadeTotal: true, descarte: true, preco: true,
+        precoProdutor: true, precoMeeiro: true, parceiroId: true, percParceiro: true,
         produto: { select: { nome: true } },
         produtor: { select: { nome: true } }, parceiro: { select: { nome: true } },
       },
@@ -115,7 +117,8 @@ async function somarPeriodo(periodo: Periodo, range: { inicio: Date; fim: Date }
   const totalVendas = totalNfe + totalPdv + totalLavoura
 
   const caixasLavoura = colheitas.reduce((s, c) => s + (c.quantidadeTotal - c.descarte), 0)
-  const totalCompraLavoura = colheitas.reduce((s, c) => s + (c.quantidadeTotal - c.descarte) * Number(c.preco), 0)
+  // O que se paga pela colheita: preço acertado no fechamento, ou o lançado.
+  const totalCompraLavoura = colheitas.reduce((s, c) => s + custoColheita(c), 0)
   const totalComprasGeral = totalCompras + totalCompraLavoura
 
   const bi = bucketInfo(periodo, range)
@@ -127,7 +130,7 @@ async function somarPeriodo(periodo: Periodo, range: { inicio: Date; fim: Date }
   }
   for (const c of colheitas) {
     const i = bi.index(new Date(c.data))
-    if (series[i]) series[i].compras += (c.quantidadeTotal - c.descarte) * Number(c.preco)
+    if (series[i]) series[i].compras += custoColheita(c)
   }
   for (const n of nfes) {
     const i = bi.index(new Date(n.dataEmissao))
@@ -170,7 +173,7 @@ async function somarPeriodo(periodo: Periodo, range: { inicio: Date; fim: Date }
   const colheitasMorango = colheitas.filter(c => c.produto.nome.toLowerCase().includes('morango'))
   const caixasMorango = colheitasMorango.reduce((s, c) => s + (c.quantidadeTotal - c.descarte), 0)
   const precoMedioMorango = caixasMorango > 0
-    ? colheitasMorango.reduce((s, c) => s + Number(c.preco) * (c.quantidadeTotal - c.descarte), 0) / caixasMorango
+    ? colheitasMorango.reduce((s, c) => s + custoColheita(c), 0) / caixasMorango
     : 0
 
   return {

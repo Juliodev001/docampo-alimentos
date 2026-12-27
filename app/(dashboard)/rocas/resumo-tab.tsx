@@ -19,7 +19,7 @@ type Totais = {
   vendaQtd: number; vendaValor: number; nVendas: number;
 };
 type ProdutoResumo = { id: string; nome: string; unidade: string; morango: boolean };
-type Lancamento = { id: string; produtoId: string; produtor: string; meeiro: string | null; nrDoc: string | null; quantidade: number; descarte: number; preco: number };
+type Lancamento = { id: string; produtoId: string; produtor: string; meeiro: string | null; nrDoc: string | null; quantidade: number; descarte: number; preco: number; custo: number };
 type Venda = { id: string; produtoId: string; numero: number; tipo: string; cliente: string; produto: string; quantidade: number; valorUnit: number; total: number };
 type Resposta = {
   periodo: Periodo; inicio: string; fim: string;
@@ -407,8 +407,8 @@ export default function ResumoTab() {
                       <td style={{ ...td, textAlign: "left" }}>{nomeProduto(l.produtoId)}</td>
                       <td style={td}>{fmtQ(l.quantidade)}</td>
                       <td style={td}>{l.descarte > 0 ? fmtQ(l.descarte) : "—"}</td>
-                      <td style={td}>{fmtR(l.preco)}</td>
-                      <td style={td}>{fmtR((l.quantidade - l.descarte) * l.preco)}</td>
+                      <td style={td}>{fmtR(l.quantidade > l.descarte ? l.custo / (l.quantidade - l.descarte) : l.preco)}</td>
+                      <td style={td}>{fmtR(l.custo)}</td>
                     </tr>
                   ))}
                   {detalhes.lancamentos.filter((l) => ativos.has(l.produtoId)).length === 0 && (

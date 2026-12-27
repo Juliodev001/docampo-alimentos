@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { custoColheita } from '@/lib/fechamento-calc'
 import PedidosWrapper from './pedidos-wrapper'
 
 export default async function PedidosPage() {
@@ -24,7 +25,7 @@ export default async function PedidosPage() {
       },
     }),
     prisma.colheitaDiaria.findMany({
-      select: { produtoId: true, quantidadeTotal: true, descarte: true, preco: true, data: true },
+      select: { produtoId: true, quantidadeTotal: true, descarte: true, preco: true, precoProdutor: true, precoMeeiro: true, parceiroId: true, percParceiro: true, data: true },
     }),
   ])
 
@@ -53,7 +54,7 @@ export default async function PedidosPage() {
   for (const c of colheitas) {
     const liquido = c.quantidadeTotal - c.descarte
     if (liquido <= 0) continue
-    const valor = Number(c.preco) * liquido
+    const valor = custoColheita(c)
     for (const janela of JANELAS) {
       if (janela.inicio && c.data < janela.inicio) continue
       const mapa = acumuladoPorJanela.get(janela.periodo)!

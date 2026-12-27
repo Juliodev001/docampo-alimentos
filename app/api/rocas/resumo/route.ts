@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getSession } from '@/lib/session'
+import { custoColheita } from '@/lib/fechamento-calc'
 
 // Resumo do Controle de Roça: o que ENTROU (lançamentos de colheita) e o que
 // SAIU (vendas do PDV + pedidos de venda) num dia, semana ou mês, por produto.
@@ -9,8 +10,8 @@ import { getSession } from '@/lib/session'
 // UTC gravada (colheita à meia-noite UTC, venda do PDV ao meio-dia UTC), igual
 // ao Dashboard. A semana vai de segunda a domingo.
 //
-// Entrada  = caixas líquidas (quantidade − descarte) × preço do lançamento,
-//            a mesma conta do fechamento (lib/fechamento-calc.ts).
+// Entrada  = caixas líquidas (quantidade − descarte) × preço pago: o acertado no
+//            fechamento ou, sem ele, o do lançamento (lib/fechamento-calc.ts).
 // Venda    = itens de pedidos PDV/VENDA não cancelados, pelo valor do item
 //            (já com desconto). A venda é ligada ao produto pelo id gravado
 //            no item; vendas antigas, sem id, ainda pelo nome.
@@ -68,6 +69,7 @@ export async function GET(req: NextRequest) {
       where: { data: { gte: inicio, lte: fim } },
       select: {
         id: true, data: true, quantidadeTotal: true, descarte: true, preco: true, nrDoc: true,
+        precoProdutor: true, precoMeeiro: true, parceiroId: true, percParceiro: true,
         produtoId: true,
         produtor: { select: { nome: true } },
         parceiro: { select: { nome: true } },
@@ -115,7 +117,7 @@ export async function GET(req: NextRequest) {
     const liquido = c.quantidadeTotal - c.descarte
     t.entradaQtd += liquido
     t.descarte += c.descarte
-    t.compraValor += liquido * Number(c.preco)
+    t.compraValor += custoColheita(c)
     t.nLanc += 1
   }
   for (const ped of pedidos) {
@@ -156,6 +158,8 @@ export async function GET(req: NextRequest) {
         quantidade: c.quantidadeTotal,
         descarte: c.descarte,
         preco: Number(c.preco),
+        /** O que se paga pelo lançamento (preço acertado no fechamento, se houver). */
+        custo: custoColheita(c),
       })),
       vendas: pedidos.flatMap(ped => ped.itens.map((it, i) => ({
         id: `${ped.id}-${i}`,

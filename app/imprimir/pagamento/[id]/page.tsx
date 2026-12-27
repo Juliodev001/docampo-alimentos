@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'next/navigation'
-import { calcularFechamento, arredondarCaixas } from '@/lib/fechamento-calc'
+import { calcularFechamento, dividirColheita, precoDoProdutor } from '@/lib/fechamento-calc'
 import { EMPRESA_NOME } from '@/lib/empresa'
 import { enviarReciboWhatsApp } from '@/lib/enviar-whatsapp'
 
@@ -13,6 +13,7 @@ type Produtor = { id: string; nome: string; cpf: string | null; telefone?: strin
 type Colheita = {
   id: string; data: string; produto: Produto
   quantidadeTotal: number; preco: number; qualidade: string | null
+  precoProdutor?: number | null; precoMeeiro?: number | null
   descarte: number; nrDoc: string | null
   parceiroId: string | null; percParceiro: number; bandeja: number
   roca: { nome: string } | null
@@ -106,10 +107,9 @@ export default function ImprimirPagamento() {
     { combustivel, bandejaEmbalagem, valesDinheiro, creditos, debitosAnteriores },
     abatimEmprestimo,
   )
-  const totalBruto = calculo.totalBruto
   const totalQtd = calculo.totalCaixas
   const donoBruto = calculo.produtor.bruto
-  const fatorProdutor = totalBruto > 0 ? donoBruto / totalBruto : 0
+  const fatorProdutor = calculo.produtor.fracaoDeducao
 
   const descEmb = bandejaEmbalagem * fatorProdutor
   const outrasDeducoes = (combustivel + valesDinheiro + creditos + debitosAnteriores) * fatorProdutor
@@ -201,16 +201,17 @@ export default function ImprimirPagamento() {
           <tbody>
             {colheitas.map(c => {
               const liquido = c.quantidadeTotal - c.descarte
-              const sub = liquido * c.preco
-              const caixasMeeiro = c.parceiroId ? arredondarCaixas(liquido * (c.percParceiro / 100)) : 0
-              const repasse = sub - caixasMeeiro * c.preco
+              // Preço da caixa do produtor: o acertado no fechamento ou o lançado.
+              const preco = precoDoProdutor(c)
+              const sub = liquido * preco
+              const repasse = dividirColheita(c).brutoProdutor
               return (
                 <tr key={c.id}>
                   <td style={cell}>{fmtDate(c.data)}</td>
                   <td style={{ ...cell, textAlign: 'center' as const }}>{c.nrDoc ?? '—'}</td>
                   <td style={{ ...cell, textAlign: 'right' as const }}>{liquido.toFixed(0)}</td>
                   <td style={cell}>{c.produto.nome}{c.qualidade ? ` — ${c.qualidade}` : ''}</td>
-                  <td style={{ ...cell, textAlign: 'right' as const }}>{fmtN(c.preco)}</td>
+                  <td style={{ ...cell, textAlign: 'right' as const }}>{fmtN(preco)}</td>
                   <td style={{ ...cell, textAlign: 'right' as const }}>{fmtN(sub)}</td>
                   <td style={{ ...cell, textAlign: 'right' as const, fontWeight: 700 }}>{fmtN(repasse)}</td>
                 </tr>
@@ -301,14 +302,8 @@ export default function ImprimirPagamento() {
                 {parceirosComParticipacao.map(p => {
                   const participacao = calculo.meeiros.find(m => m.parceiroId === p.id)
                   const valorMeeiro = participacao?.liquido ?? 0
-                  // Bruto do produtor referente às mesmas colheitas desse meeiro (a fatia complementar)
-                  const brutoProdutor = colheitas.reduce((s, c) => {
-                    if (c.parceiroId !== p.id) return s
-                    const qtdMeeiro = arredondarCaixas((c.quantidadeTotal - c.descarte) * (c.percParceiro / 100))
-                    return s + ((c.quantidadeTotal - c.descarte) - qtdMeeiro) * c.preco
-                  }, 0)
-                  const fatorProdutorRow = totalBruto > 0 ? brutoProdutor / totalBruto : 0
-                  const valorProdutorMeeiro = brutoProdutor - calculo.totalDeducoes * fatorProdutorRow
+                  // A parte do produtor nas mesmas colheitas desse meeiro (a fatia complementar)
+                  const valorProdutorMeeiro = participacao?.produtorLiquido ?? 0
                   return (
                     <tr key={p.id}>
                       <td style={cell}>{p.nome}</td>

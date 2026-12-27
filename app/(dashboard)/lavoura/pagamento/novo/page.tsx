@@ -5,7 +5,9 @@ import Link from 'next/link'
 import { motion, AnimatePresence } from 'motion/react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronLeft, faCircleExclamation, faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
-import { calcularFechamento } from '@/lib/fechamento-calc'
+import { calcularFechamento, custoColheita } from '@/lib/fechamento-calc'
+import { comPrecosEditados, precosParaEnviar, temPrecoInvalido, type PrecosEditados } from '@/lib/precos-fechamento'
+import PrecosFechamento, { PrecoComAcerto } from '@/components/precos-fechamento'
 import { hojeISO } from '@/lib/utils'
 
 const GREEN = '#5ab952'
@@ -17,8 +19,9 @@ type Parceiro = { id: string; nome: string; percentual: number }
 type Produtor = { id: string; nome: string; cpf: string | null; parceiros: Parceiro[] }
 type Produto = { id: string; nome: string; unidade: string }
 type Colheita = {
-  id: string; data: string; produto: Produto
+  id: string; data: string; produtoId: string; produto: Produto
   quantidadeTotal: number; preco: number; qualidade: string | null
+  precoProdutor?: number | null; precoMeeiro?: number | null
   descarte: number; nrDoc: string | null
   parceiroId: string | null; percParceiro: number
 }
@@ -48,6 +51,8 @@ export default function NovoFechamento() {
   const [dataFim, setDataFim] = useState(hoje)
   const [dataPagamento, setDataPagamento] = useState(hoje)
   const [colheitas, setColheitas] = useState<Colheita[]>([])
+  // Preço da caixa acertado neste fechamento (só o que foi mexido na tela).
+  const [precos, setPrecos] = useState<PrecosEditados>({})
   const [buscado, setBuscado] = useState(false)
   const [buscando, setBuscando] = useState(false)
   const [combustivel, setCombustivel] = useState('0')
@@ -138,6 +143,7 @@ export default function NovoFechamento() {
       const lancamentosData = await lancamentosRes.json()
       const lista = Array.isArray(colheitasData) ? colheitasData : []
       setColheitas(lista)
+      setPrecos({})
       if (Array.isArray(lancamentosData) && lancamentosData.length > 0) {
         const totalComb    = lancamentosData.reduce((s: number, l: { combustivel: number }) => s + l.combustivel, 0)
         const totalBandeja = lancamentosData.reduce((s: number, l: { bandejaEmbalagem: number }) => s + l.bandejaEmbalagem, 0)
@@ -164,7 +170,8 @@ export default function NovoFechamento() {
   const abatimEmprestimo = valesAbertos
     .filter(v => valesSelecionados.includes(v.id))
     .reduce((s, v) => s + v.valor, 0)
-  const calculo = calcularFechamento(colheitas, {
+  const colheitasAcertadas = comPrecosEditados(colheitas, precos)
+  const calculo = calcularFechamento(colheitasAcertadas, {
     combustivel: parseFloat(combustivel) || 0,
     bandejaEmbalagem,
     valesDinheiro: parseFloat(valesDinheiro) || 0,
@@ -188,6 +195,7 @@ export default function NovoFechamento() {
     }
     if (diasAbertosFora.length > 0 &&
       !window.confirm(`As colheitas de ${diasAbertosFora.map(fmtDia).join(', ')} ficam FORA deste fechamento e continuam em aberto. Salvar mesmo assim?`)) return
+    if (temPrecoInvalido(precos)) { setError('Há um preço de caixa inválido. Ele precisa ser maior que zero.'); return }
     setLoading(true); setError('')
     const res = await fetch('/api/fechamento', {
       method: 'POST',
@@ -200,6 +208,7 @@ export default function NovoFechamento() {
         creditos: parseFloat(creditos) || 0,
         debitosAnteriores: parseFloat(debitosAnteriores) || 0,
         valeIds: valesSelecionados,
+        precos: precosParaEnviar(precos),
       }),
     })
     if (res.ok) {
@@ -371,6 +380,16 @@ export default function NovoFechamento() {
                 </div>
               )}
 
+              {colheitas.length > 0 && (
+                <div style={{ marginTop: 14 }}>
+                  <PrecosFechamento
+                    colheitas={colheitas.map(c => ({ ...c, produtoNome: c.produto.nome }))}
+                    valor={precos}
+                    onChange={setPrecos}
+                  />
+                </div>
+              )}
+
               <div style={{ marginTop: 14, padding: '12px 14px', backgroundColor: '#f8faff', borderRadius: 10, border: '1.5px solid #e0e7ff' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
                   <span style={{ fontSize: 13, color: '#6b7280' }}>Total Faturas</span>
@@ -456,9 +475,9 @@ export default function NovoFechamento() {
                   </tr>
                 </thead>
                 <tbody>
-                  {colheitas.map((c, i) => {
+                  {colheitasAcertadas.map((c, i) => {
                     const liquido = c.quantidadeTotal - c.descarte
-                    const sub = liquido * c.preco
+                    const sub = custoColheita(c)
                     return (
                       <motion.tr key={c.id}
                         initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }}
@@ -474,7 +493,7 @@ export default function NovoFechamento() {
                         <td style={{ padding: '11px 14px', fontSize: 13, color: '#6b7280' }}>{c.quantidadeTotal.toFixed(1)}</td>
                         <td style={{ padding: '11px 14px', fontSize: 13, color: PINK }}>{c.descarte > 0 ? c.descarte.toFixed(1) : '—'}</td>
                         <td style={{ padding: '11px 14px', fontSize: 13, fontWeight: 600, color: NAVY }}>{liquido.toFixed(1)}</td>
-                        <td style={{ padding: '11px 14px', fontSize: 13, color: '#6b7280' }}>{fmtBRL(c.preco)}</td>
+                        <td style={{ padding: '11px 14px', fontSize: 13, color: '#6b7280' }}><PrecoComAcerto c={c} /></td>
                         <td style={{ padding: '11px 14px', fontSize: 14, fontWeight: 700, color: GREEN, textAlign: 'right' }}>{fmtBRL(sub)}</td>
                       </motion.tr>
                     )

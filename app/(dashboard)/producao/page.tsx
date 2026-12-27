@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import Link from 'next/link'
 import { formatCurrency, formatDate } from '@/lib/utils'
+import { custoColheita } from '@/lib/fechamento-calc'
 
 const GREEN = '#5ab952'
 const NAVY = '#2d3561'
@@ -34,7 +35,7 @@ export default async function ProducaoPage() {
   const totalMes = colheitasMes.reduce((s, c) => s + c.quantidadeTotal, 0)
   const totalSemana = colheitasSemana.reduce((s, c) => s + c.quantidadeTotal, 0)
   const totalDescarte = colheitasMes.reduce((s, c) => s + c.descarte, 0)
-  const valorMes = colheitasMes.reduce((s, c) => s + (c.quantidadeTotal - c.descarte) * Number(c.preco), 0)
+  const valorMes = colheitasMes.reduce((s, c) => s + custoColheita(c), 0)
 
   const registrosPendentes = registros.filter(r => r.status === 'RASCUNHO').length
 

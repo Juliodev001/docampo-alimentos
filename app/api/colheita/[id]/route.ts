@@ -5,6 +5,7 @@ import { s } from '@/lib/serialize'
 import { sincronizarEstoqueDaColheita, removerEstoqueDaColheita } from '@/lib/estoque-colheita'
 import { buscarNotasLancadas } from '@/lib/nota-lancamento-db'
 import { normalizarNota, mensagemNotaRepetida } from '@/lib/nota-lancamento'
+import { limparPrecosSemFechamento } from '@/lib/precos-fechamento-db'
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession()
@@ -58,6 +59,15 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       }
     }
 
+    // Trocou de produto ou de dono: o preço acertado no fechamento era do outro.
+    const antes = await prisma.colheitaDiaria.findUnique({
+      where: { id },
+      select: { produtoId: true, produtorId: true, parceiroId: true, precoProdutor: true, precoMeeiro: true },
+    })
+    const mudou = (k: 'produtoId' | 'produtorId' | 'parceiroId') =>
+      !!antes && body[k] != null && body[k] !== antes[k]
+    const outroLancamento = mudou('produtoId') || mudou('produtorId')
+
     const updated = await prisma.colheitaDiaria.update({
       where: { id },
       data: {
@@ -75,8 +85,14 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         bandeja:            body.bandeja ?? undefined,
         nrDoc:              body.nrDoc !== undefined ? body.nrDoc : undefined,
         observacao:         body.observacao ?? undefined,
+        ...(outroLancamento && { precoProdutor: null }),
+        ...((outroLancamento || mudou('parceiroId') || (antes?.parceiroId && body.parceiroId === null)) && { precoMeeiro: null }),
       },
     })
+    // Mudou de dia e saiu do fechamento: volta a valer o preço do lançamento.
+    if (updated.precoProdutor != null || updated.precoMeeiro != null) {
+      await limparPrecosSemFechamento(prisma, { id })
+    }
 
     // Refaz a entrada de estoque com os valores que ficaram gravados — a
     // edição pode ter trocado produto, data ou quantidade.

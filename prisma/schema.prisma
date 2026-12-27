@@ -90,6 +90,10 @@ model ColheitaDiaria {
   quantidadeDono     Float
   quantidadeParceiro Float
   preco              Decimal       @default(0) @db.Decimal(12, 4)
+  /// Preço da caixa acertado no fechamento (lib/precos-fechamento-db.ts).
+  /// Vazio = vale o preço do lançamento, acima.
+  precoProdutor      Decimal?      @db.Decimal(12, 4)
+  precoMeeiro        Decimal?      @db.Decimal(12, 4)
   qualidade          String?
   descarte           Float         @default(0)
   bandeja            Decimal       @default(0) @db.Decimal(12, 4)
